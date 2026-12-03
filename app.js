@@ -8,7 +8,7 @@ import {battleDrums} from './drums.js';
 import {songbook} from './songbook.js';
 import {spellCinematic} from './spell-cinematic.js';
 import {hasCinematic} from './spell-plans.js';
-import {legends} from './legends.js';
+import {battleStyle, equippedLegend, legendEquipment} from './legends.js';
 import {claimGameSession, gameSave, SaveConflict} from './game-save.js';
 const $=id=>document.getElementById(id);
 const defaultList='https://music.apple.com/tw/playlist/華語流行樂-重溫熱播/pl.6d8228f57b864a4296dc02d9761a0d9b';
@@ -65,7 +65,8 @@ async function showSpell(style) {
       ? true
       : await cinematic.play(style, {
         country: data.country, area: currentArea(trip), gear: [...data.loadouts[0]],
-        foe: trip.stage === 'battle' ? monsters[trip.foe] : null
+        foe: trip.stage === 'battle' ? monsters[trip.foe] : null,
+        armor: equippedLegend(data, 0)
       }, data.name);
   } catch {
     // A failed animation download still settles the charged attack.
@@ -136,11 +137,14 @@ async function previewSpell(legend) {
   const foe = monsters.find((m) => m.country === country && m.base === 3);
   // Unowned weapons stay hidden: the hero keeps the current blade until the legend is found.
   const gear = [...data.loadouts[0]];
-  if (data.legends[legend.index]) gear[2] = legend.id;
+  const armor = legend.slot === 0 ? legend : equippedLegend(data, 0);
+  if (armor) gear[0] = armor.id;
+  if (legend.spell && data.legends[legend.index]) gear[2] = legend.id;
+  const style = legend.spell ? { spell: legend.spell, tint: null, color: legend.color } : battleStyle(data);
   $('previewStatus').textContent = '';
   try {
-    await cinematic.play({ spell: legend.spell, tint: null, color: legend.color }, {
-      country, area: { land: 3, element: realms[country].sub[0] }, gear, foe, foeName: '示範敵人・' + foe.name
+    await cinematic.play(style, {
+      country, area: { land: 3, element: realms[country].sub[0] }, gear, foe, armor, foeName: '示範敵人・' + foe.name
     }, data.name);
   } catch {
     $('previewStatus').textContent = '招式演出無法載入，請重新預覽。';
@@ -217,7 +221,10 @@ function renderBattle() {
   $('enemy').textContent = battle
     ? foe.name
     : trip.stage === 'loot'
-      ? equipment[trip.drop].name + (trip.legend != null ? '　＋　傳說武器・' + legends[trip.legend].name : '')
+      ? [equipment[trip.drop].name, ...[trip.legend, trip.legendArmor].flatMap(index => {
+        const item = legendEquipment[index];
+        return item ? [item.type + '・' + item.name] : [];
+      })].join('　＋　')
       : '前往' + realm.land[area.land];
   $('hp').max = trip.maxHp || 1;
   $('hp').value = battle ? trip.hp : 0;

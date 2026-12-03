@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { legends, LEGEND_BASE, LEGEND_DROP_RATE, rollLegend, equipLegend, unequipLegend, equippedLegend, battleStyle, isLegendId } from '../legends.js';
+import { legends, legendArmors, legendEquipment, LEGEND_BASE, LEGEND_DROP_RATE, rollLegend, rollLegendArmor, equipLegend, unequipLegend, equippedLegend, battleStyle, isLegendId } from '../legends.js';
 import { newGame, equipment, monsters, realms } from '../catalog.js';
 import { castSpell, newTrip } from '../adventure.js';
 import { forestPlan } from '../spell-forest.js';
@@ -50,6 +50,9 @@ test('only sovereign victories can drop a legend, alongside the regular reward',
     Object.assign(trip, { step: 11, stage: 'battle', foe: boss.id, hp: 5, maxHp: 24 });
     assert.equal(castSpell(game, legends[0].spell), 'chapter');
     assert.equal(trip.legend, 0);
+    assert.equal(trip.legendArmor, legendArmors[0].index);
+    assert.equal(game.lastLegendArmor, trip.legendArmor);
+    assert.equal(game.legends[trip.legendArmor], 1);
     assert.equal(game.legends[0], 1);
     assert.equal(game.total, 1);
     const minion = monsters.find((m) => m.country === 0 && m.base === 0);
@@ -58,10 +61,53 @@ test('only sovereign victories can drop a legend, alongside the regular reward',
     Object.assign(next, { step: 0, stage: 'battle', foe: minion.id, hp: 3, maxHp: 7 });
     castSpell(game, legends[0].spell);
     assert.equal(next.legend, null);
+    assert.equal(next.legendArmor, null);
+    assert.equal(game.lastLegendArmor, null);
+    assert.equal(game.legends[trip.legendArmor], 1);
     assert.equal(game.legends[0], 1);
   } finally {
     Math.random = original;
   }
+});
+
+test('each realm has one collectible armor with its own drop and a stable equipment ID', () => {
+  const game = newGame();
+  assert.equal(legendEquipment.length, 16);
+  assert.equal(legendArmors.length, realms.length);
+  for (const [country, armor] of legendArmors.entries()) {
+    assert.equal(armor.slot, 0);
+    assert.equal(armor.country, country);
+    assert.equal(armor.boss, realms[country].boss);
+    assert.equal(armor.id, LEGEND_BASE + legends.length + country);
+    assert.ok(isLegendId(armor.id));
+    assert.equal(equipment[armor.id], undefined);
+    assert.equal(rollLegend(game, country, () => .2), null);
+    assert.equal(rollLegendArmor(game, country, () => .2), null);
+    assert.equal(rollLegendArmor(game, country, () => .19), armor.index);
+    assert.equal(game.legends[armor.index], 1);
+    assert.equal(game.legends[country], undefined);
+  }
+});
+
+test('armor equips in the outfit slot alongside a legendary weapon and restores the previous outfit', () => {
+  const game = newGame();
+  const [first, second] = legendArmors;
+  game.owned[40] = 1;
+  game.loadouts[0][0] = 40;
+  const original = battleStyle(game).spell;
+  assert.equal(equipLegend(game, first.index), false);
+  game.legends = { 0: 1, [first.index]: 1, [second.index]: 1 };
+  assert.ok(equipLegend(game, first.index));
+  assert.equal(equippedLegend(game, 0), first);
+  assert.equal(battleStyle(game).spell, original);
+  assert.ok(equipLegend(game, 0));
+  assert.ok(equipLegend(game, second.index));
+  assert.equal(equippedLegend(game, 0), second);
+  assert.equal(battleStyle(game).spell, legends[0].spell);
+  unequipLegend(game, 0);
+  assert.equal(game.loadouts[0][0], 40);
+  assert.equal(equippedLegend(game, 0), null);
+  assert.equal(equippedLegend(game), legends[0]);
 });
 
 test('a legendary skill deals exactly 10 in one settlement', () => {

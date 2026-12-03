@@ -197,6 +197,7 @@ export function newGame() {
     story: -1,
     lastDrop: null,
     lastLegend: null,
+    lastLegendArmor: null,
     legends: {},
     simpleAnimations: false
   };

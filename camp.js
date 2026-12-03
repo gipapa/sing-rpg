@@ -19,7 +19,7 @@ import { countdown } from './countdown.js';
 import { drumSpells, drumColors, drumStyle } from './drum-spells.js';
 import { drumVolume } from './drums.js';
 import { echoSettings, microphoneSettings, listMicrophones, microphoneSession } from './mic.js';
-import { legends, LEGEND_DROP_RATE, LEGEND_DAMAGE, isLegendId, equippedLegend, equipLegend, unequipLegend, legendIcon } from './legends.js';
+import { legendEquipment, LEGEND_DROP_RATE, legendOf, equippedLegend, equipLegend, unequipLegend, legendIcon } from './legends.js';
 import { hasCinematic } from './spell-plans.js';
 
 const $ = (id) => document.getElementById(id);
@@ -335,21 +335,25 @@ export function camp(game, persist, previewSpell = () => {}) {
           const item = equipment[id];
           if (item.slot === i) select.add(new Option(item.name, id));
         }
-        // Only the bard can wield a legendary weapon; it swaps the drum spell for its own skill.
-        if (member === 0 && i === 2) {
-          const group = document.createElement('optgroup');
-          group.label = '傳說武器';
-          for (const legend of legends) {
-            if (game.legends?.[legend.index]) group.append(new Option(legend.name + '（' + legend.spell.name + '）', legend.id));
+        if (member === 0) {
+          const wearable = legendEquipment.filter(legend => legend.slot === i && game.legends?.[legend.index]);
+          if (wearable.length) {
+            const group = document.createElement('optgroup');
+            group.label = wearable[0].type;
+            for (const legend of wearable) {
+              const name = legend.spell ? legend.name + '（' + legend.spell.name + '）' : legend.name;
+              group.append(new Option(name, legend.id));
+            }
+            select.append(group);
           }
-          if (group.children.length) select.append(group);
         }
         select.value = gear[i];
         select.onchange = () => {
           const value = Number(select.value);
-          if (isLegendId(value)) equipLegend(game, value - legends[0].id);
+          const legend = legendOf(value);
+          if (legend) equipLegend(game, legend.index);
           else {
-            if (isLegendId(gear[i])) unequipLegend(game);
+            if (member === 0) unequipLegend(game, i);
             gear[i] = value;
           }
           persist();
@@ -376,15 +380,15 @@ export function camp(game, persist, previewSpell = () => {}) {
     )
   );
   function renderLegends() {
-    const owned = legends.filter((legend) => game.legends?.[legend.index]).length;
-    const current = equippedLegend(game);
-    $('bookProgress').max = legends.length;
+    const owned = legendEquipment.filter((legend) => game.legends?.[legend.index]).length;
+    $('bookProgress').max = legendEquipment.length;
     $('bookProgress').value = owned;
-    $('bookCount').textContent = '已取得 ' + owned + ' / ' + legends.length;
+    $('bookCount').textContent = '已取得 ' + owned + ' / ' + legendEquipment.length;
     $('legendBook').replaceChildren(
-      ...legends.map((legend) => {
+      ...legendEquipment.map((legend) => {
         const have = game.legends?.[legend.index] || 0,
-          ready = hasCinematic(legend.spell),
+          current = equippedLegend(game, legend.slot) === legend,
+          ready = !legend.spell || hasCinematic(legend.spell),
           realm = realms[legend.country];
         const card = document.createElement('article'),
           icon = document.createElement('canvas'),
@@ -401,25 +405,24 @@ export function camp(game, persist, previewSpell = () => {}) {
           text.append(el);
           return el;
         };
-        line('small', '#L0' + (legend.index + 1) + ' · ' + (have ? '已取得 ×' + have + (current === legend ? ' · 裝備中' : '') : '未取得'));
+        line('small', legend.type + ' · ' + (have ? '已取得 ×' + have + (current ? ' · 裝備中' : '') : '未取得'));
         line('strong', legend.name);
         line('small', '掉落：' + realm.name + '・' + legend.boss + '（' + LEGEND_DROP_RATE * 100 + '%）');
-        line('p', '技能「' + legend.spell.name + '」· 傷害 ' + LEGEND_DAMAGE);
-        line('small', ready ? '專屬動畫：已完成' : '專屬動畫：製作中 · 戰鬥中暫以 cut-in 結算').className = ready ? 'legend-ready' : 'legend-pending';
+        line('p', legend.spell ? '技能「' + legend.spell.name + '」· 傷害 ' + legend.spell.damage : '施放集氣招式前，追加裝甲的集氣爆發。');
         const actions = document.createElement('div');
         actions.className = 'legend-actions';
-        const preview = button(ready ? '預覽技能' : '動畫製作中', () => previewSpell(legend));
+        const preview = button(legend.spell ? (ready ? '預覽技能' : '動畫製作中') : '預覽集氣爆發', () => previewSpell(legend));
         preview.disabled = !ready;
         actions.append(preview);
         if (have) {
-          const equip = button(current === legend ? '卸下' : '裝備', () => {
-            if (current === legend) unequipLegend(game);
+          const equip = button(current ? '卸下' : '裝備', () => {
+            if (current) unequipLegend(game, legend.slot);
             else equipLegend(game, legend.index);
             persist();
             renderSummary();
             renderLegends();
           });
-          equip.setAttribute('aria-pressed', String(current === legend));
+          equip.setAttribute('aria-pressed', String(current));
           actions.append(equip);
         }
         text.append(actions);
@@ -552,8 +555,12 @@ export function camp(game, persist, previewSpell = () => {}) {
       $('heroName').value = game.name;
       simpleAnimations.checked = !!game.simpleAnimations;
       const legend = equippedLegend(game);
-      $('legendSpellNote').hidden = !legend;
-      if (legend) $('legendSpellNote').textContent = '主角裝備「' + legend.name + '」中，集氣招式暫由「' + legend.spell.name + '」取代；卸下後恢復這裡的設定。';
+      const armor = equippedLegend(game, 0);
+      $('legendSpellNote').hidden = !legend && !armor;
+      $('legendSpellNote').textContent = [
+        legend && '「' + legend.name + '」的集氣招式為「' + legend.spell.name + '」。',
+        armor && '「' + armor.name + '」會在集氣招式前追加爆發演出。'
+      ].filter(Boolean).join(' ');
       $('nameStatus').textContent = '';
     }
   }
@@ -607,7 +614,10 @@ export function camp(game, persist, previewSpell = () => {}) {
         ? (intro ? companions[0] : realm.friend) +
           ' 加入隊伍' +
           (!intro ? '　·　取得 ' + equipment[game.lastDrop].name : '') +
-          (!intro && game.lastLegend != null ? '　·　傳說武器 ' + legends[game.lastLegend].name : '')
+          (!intro ? [game.lastLegend, game.lastLegendArmor].map(index => {
+            const item = legendEquipment[index];
+            return item ? '　·　' + item.type + ' ' + item.name : '';
+          }).join('') : '')
         : '';
     $('storyArt').classList.toggle('opening', step === 0);
     storyScene($('storyCanvas'), chapter, step, game);

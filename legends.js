@@ -1,7 +1,7 @@
 import { realms } from './catalog.js';
 import { drumStyle } from './drum-spells.js';
 
-// Legendary weapons live outside the regular equipment list and collection counts.
+// Legendary gear lives outside the regular equipment list and collection counts.
 // Loadouts store them as LEGEND_BASE + index so regular ids stay untouched.
 export const LEGEND_BASE = 10000;
 export const LEGEND_DROP_RATE = 0.2;
@@ -45,13 +45,30 @@ export const legends = defs.map(([name, shape, spellName, color, metal], index) 
   spell: { id: 'legend-' + index, name: spellName, damage: LEGEND_DAMAGE, duration: 1600, color, count: 24, draw: legendMotif, legend: index }
 }));
 
-export const isLegendId = (id) => Number.isInteger(id) && id >= LEGEND_BASE && id < LEGEND_BASE + legends.length;
-export const legendOf = (id) => (isLegendId(id) ? legends[id - LEGEND_BASE] : null);
+const armorDefs = [
+  ['森冠鹿紋甲', '#a4e89b', '#577a65', ['10001', '11011', '01110', '00100', '00100']],
+  ['白潮鱗甲', '#82efff', '#477994', ['00001', '00111', '01101', '11000', '00111']],
+  ['熔心赤爐甲', '#ff9e65', '#865752', ['00100', '00110', '01110', '11011', '01110']],
+  ['霜冠晶甲', '#a5e7ff', '#6989b4', ['00100', '10101', '01110', '10101', '00100']],
+  ['天帆羽甲', '#afffd6', '#59978e', ['10001', '11011', '10101', '01110', '00100']],
+  ['砂皇獅紋甲', '#ffce69', '#ad7a45', ['01110', '11011', '10101', '11011', '01110']],
+  ['九霄雷紋甲', '#dcc3ff', '#6b579e', ['00110', '01100', '01110', '00110', '01100']],
+  ['蝕月龍鱗甲', '#e1a7ff', '#694c7b', ['01100', '11000', '11000', '11101', '01110']]
+];
 
-// The hero's legendary weapon, only while it is owned and equipped in the weapon slot.
-export function equippedLegend(game) {
-  const legend = legendOf(game.loadouts?.[0]?.[2]);
-  return legend && game.legends?.[legend.index] ? legend : null;
+export const legendArmors = armorDefs.map(([name, color, metal, crest], country) => {
+  const index = legends.length + country;
+  return { id: LEGEND_BASE + index, index, name, color, metal, crest, country,
+    boss: realms[country].boss, slot: 0, type: '傳說裝甲' };
+});
+export const legendEquipment = [...legends, ...legendArmors];
+
+export const isLegendId = (id) => Number.isInteger(id) && id >= LEGEND_BASE && id < LEGEND_BASE + legendEquipment.length;
+export const legendOf = (id) => (isLegendId(id) ? legendEquipment[id - LEGEND_BASE] : null);
+
+export function equippedLegend(game, slot = 2) {
+  const legend = legendOf(game.loadouts?.[0]?.[slot]);
+  return legend?.slot === slot && game.legends?.[legend.index] ? legend : null;
 }
 
 // A legendary weapon replaces the chosen drum spell; unequipping restores the setting.
@@ -61,28 +78,36 @@ export function battleStyle(game) {
 }
 
 export function equipLegend(game, index) {
-  if (!game.legends?.[index]) return false;
+  const legend = legendEquipment[index];
+  if (!legend || !game.legends?.[index]) return false;
+  const { slot } = legend;
   const gear = game.loadouts[0];
-  if (!isLegendId(gear[2])) game.weaponBeforeLegend = gear[2];
-  gear[2] = LEGEND_BASE + index;
+  const previousKey = slot === 2 ? 'weaponBeforeLegend' : 'armorBeforeLegend';
+  if (legendOf(gear[slot])?.slot !== slot) game[previousKey] = gear[slot];
+  gear[slot] = legend.id;
   return true;
 }
 
-export function unequipLegend(game) {
+export function unequipLegend(game, slot = 2) {
   const gear = game.loadouts[0];
-  if (!isLegendId(gear[2])) return;
-  const previous = game.weaponBeforeLegend;
-  gear[2] = Number.isInteger(previous) && previous >= 0 && game.owned[previous] ? previous : -1;
-  delete game.weaponBeforeLegend;
+  if (legendOf(gear[slot])?.slot !== slot) return;
+  const previousKey = slot === 2 ? 'weaponBeforeLegend' : 'armorBeforeLegend';
+  const previous = game[previousKey];
+  gear[slot] = Number.isInteger(previous) && previous >= 0 && game.owned[previous] ? previous : -1;
+  delete game[previousKey];
 }
 
-// A sovereign victory may also yield that realm's legendary weapon.
-export function rollLegend(game, country, random = Math.random) {
-  if (!legends[country] || random() >= LEGEND_DROP_RATE) return null;
+function rollLegendItem(game, item, random) {
+  if (!item || random() >= LEGEND_DROP_RATE) return null;
+  const { index } = item;
   game.legends ??= {};
-  game.legends[country] = (game.legends[country] || 0) + 1;
-  return country;
+  game.legends[index] = (game.legends[index] || 0) + 1;
+  return index;
 }
+
+// A sovereign rolls separately for both of its legendary items.
+export const rollLegend = (game, country, random = Math.random) => rollLegendItem(game, legends[country], random);
+export const rollLegendArmor = (game, country, random = Math.random) => rollLegendItem(game, legendArmors[country], random);
 
 // Pixel sprite with the grip at the origin, pointing up (-y), like regular weapons.
 export function drawLegendWeapon(c, legend, silhouette = false) {
@@ -132,14 +157,51 @@ export function drawLegendWeapon(c, legend, silhouette = false) {
   }
 }
 
+export function drawArmorCrest(c, armor, x, y, size, color = armor.color) {
+  c.fillStyle = color;
+  armor.crest.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) {
+      if (row[i] === '1') c.fillRect(x + i * size, y + j * size, size, size);
+    }
+  });
+}
+
+// Chest plate, layered pauldrons and engraved crest in the same pixel grid as the hero.
+export function drawLegendArmor(c, armor, silhouette = false) {
+  const ink = '#19222e';
+  const r = (x, y, w, h, color) => {
+    c.fillStyle = silhouette ? '#0b0f17' : color;
+    c.fillRect(x, y, w, h);
+  };
+  r(-6, -24, 13, 13, ink);
+  r(-4, -23, 9, 10, armor.metal);
+  r(-3, -23, 7, 1, armor.color);
+  r(-8, -24, 5, 6, ink);
+  r(4, -24, 5, 6, ink);
+  for (const x of [-8, 4]) {
+    r(x + 1, -23, 4, 3, armor.metal);
+    r(x + 1, -23, 3, 1, armor.color);
+  }
+  r(-3, -13, 7, 3, armor.metal);
+  r(-2, -13, 5, 1, armor.color);
+  if (!silhouette) drawArmorCrest(c, armor, -2, -21, 1);
+}
+
 export function legendIcon(canvas, legend, owned) {
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, canvas.width, canvas.height);
   c.save();
-  const scale = Math.max(1, Math.floor(canvas.width / 44));
-  c.translate(canvas.width / 2, canvas.height * .82);
-  c.scale(scale, scale);
-  c.rotate(.6);
-  drawLegendWeapon(c, legend, !owned);
+  if (legend.slot === 0) {
+    const scale = Math.max(1, Math.floor(canvas.width / 24));
+    c.translate(canvas.width / 2, canvas.height / 2 + scale * 17);
+    c.scale(scale, scale);
+    drawLegendArmor(c, legend, !owned);
+  } else {
+    const scale = Math.max(1, Math.floor(canvas.width / 44));
+    c.translate(canvas.width / 2, canvas.height * .82);
+    c.scale(scale, scale);
+    c.rotate(.6);
+    drawLegendWeapon(c, legend, !owned);
+  }
   c.restore();
 }

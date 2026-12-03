@@ -1,6 +1,7 @@
 import { spellScene } from './scene.js';
 import { FOE, duration, span, eases, rand, warp, cameraAt } from './spell-fx.js';
 import { loadSpellPlan } from './spell-plans.js';
+import { armorChargePlan } from './spell-armor.js';
 
 // Screen-space finishing in a 960×480 frame: lines, flashes, vignette and the title card.
 function drawOverlay(c, t, ctx, plan, whip) {
@@ -91,14 +92,19 @@ export function spellCinematic(dialog) {
     // Hidden time does not skip the cinematic or settle damage in the background.
     if (!document.hidden) state.elapsed += Math.max(0, Math.min(100, now - state.last));
     state.last = now;
-    const spell = state.style.spell, foe = state.scene.foe;
-    const plan = state.plan;
+    const { armor, foe } = state.scene;
+    const spell = state.style.spell;
+    const chargeTime = armor ? armorChargePlan.duration : 0;
+    const charging = state.elapsed < chargeTime;
+    const plan = charging ? armorChargePlan : state.plan;
     const end = plan.duration ?? duration;
-    const t = Math.min(state.elapsed, end), w = plan.warp ? plan.warp(t) : warp(t, plan.impact);
+    const total = chargeTime + (state.plan.duration ?? duration);
+    const t = Math.min(charging ? state.elapsed : state.elapsed - chargeTime, end);
+    const w = plan.warp ? plan.warp(t) : warp(t, plan.impact);
     const pose = plan.pose?.(t, w, reduced.matches);
     const { shot, cam, whip } = cameraAt(plan, t, reduced.matches);
     const ctx = {
-      color: state.style.color, reduced: reduced.matches, spell, art: state.art,
+      color: charging ? armor.color : state.style.color, reduced: reduced.matches, spell, art: state.art, armor,
       foeY: FOE[1] - (foe?.base === 5 ? 5 : 3) * 5, pose
     };
     spellScene(canvas, { ...state.scene, time: w / 1000,
@@ -116,9 +122,9 @@ export function spellCinematic(dialog) {
     bars += ((wide && !reduced.matches ? 48 : 22) - bars) * .12;
     const bar = Math.round(bars * canvas.height / 480);
     c.fillStyle = '#050a12'; c.fillRect(0, 0, canvas.width, bar); c.fillRect(0, canvas.height - bar, canvas.width, bar);
-    label.textContent = shot[1];
-    progress.style.width = Math.min(100, t / end * 100) + '%';
-    if (state.elapsed >= end) finish(true);
+    label.textContent = charging ? armor.name + '・' + shot[1] : shot[1];
+    progress.style.width = Math.min(100, state.elapsed / total * 100) + '%';
+    if (state.elapsed >= total) finish(true);
     else frame = requestAnimationFrame(paint);
   }
   return {

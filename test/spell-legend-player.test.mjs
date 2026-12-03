@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadSpellPlan } from '../spell-plans.js';
-import { legends } from '../legends.js';
+import { duration } from '../spell-fx.js';
+import { armorChargePlan } from '../spell-armor.js';
+import { legends, legendArmors } from '../legends.js';
+import { drumSpells } from '../drum-spells.js';
 import { monsters, realms } from '../catalog.js';
 
 // Exercise the real scene and dialog player, including their exit/clock contract.
-async function verifyPlayer(legend, plan) {
+async function verifyPlayer(legend, plan, armor) {
   const keys = ['document', 'requestAnimationFrame', 'cancelAnimationFrame', 'matchMedia', 'Image'];
   const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   function context() {
@@ -45,7 +48,7 @@ async function verifyPlayer(legend, plan) {
     const { spellCinematic } = await import('../spell-cinematic.js');
     const style = { spell: legend.spell, color: legend.color };
     const { country } = legend;
-    const scene = { country, area: { land: 3, element: realms[country].sub[0] }, gear: [-1, -1, legend.id],
+    const scene = { country, area: { land: 3, element: realms[country].sub[0] }, gear: [armor?.id ?? -1, -1, legend.id], armor,
       foe: monsters.find(m => m.country === country && m.base === 3) };
     const captions = new Set(), handlers = {};
     const nodes = { canvas: canvas(960, 480), '#spellProgress': { style: {} }, '#skipSpell': {}, '#spellTitle': {}, '#spellCaster': {},
@@ -75,10 +78,14 @@ async function verifyPlayer(legend, plan) {
       for (let i = 0; i < 30; i++) tick();
       assert.equal(nodes['#spellProgress'].style.width, progress, 'hidden tab pauses');
       document.hidden = false;
-      for (let i = 0; i < plan.duration / 20 + 2; i++) tick();
+      const totalDuration = (plan.duration ?? duration) + (armor ? armorChargePlan.duration : 0);
+      for (let i = 0; queue.size && i < totalDuration / 20 + 2; i++) tick();
+      assert.equal(queue.size, 0, 'cinematic ends by its scheduled duration');
       assert.equal(await result, true);
       assert.equal(dialog.open, false);
-      assert.equal(captions.size, plan.shots.length);
+      const expected = plan.shots.map(shot => shot[1]);
+      if (armor) expected.unshift(armor.name + '・裝甲集氣', armor.name + '・裝甲爆發');
+      assert.deepEqual([...captions], [...new Set(expected)], 'armor leads into the unchanged spell shots');
       assert.equal(queue.size, 0);
       nodes['#skipSpell'].onclick(); handlers.close(); player.cancel();
       assert.equal(settled, 1, 'completed playback resolves once');
@@ -128,4 +135,12 @@ for (const legend of legends) {
   const plan = await loadSpellPlan(legend.spell.id);
   test(legend.spell.name + ' player: full scene, preview, reduced motion, hidden pause and all exits',
     () => verifyPlayer(legend, plan));
+}
+
+for (const armor of legendArmors) {
+  const weapon = legends[armor.country];
+  const spell = armor.country === 0 ? drumSpells[0] : weapon.spell;
+  const plan = await loadSpellPlan(spell.id);
+  test(armor.name + ' player: armor charge and burst precede ' + spell.name,
+    () => verifyPlayer({ ...weapon, spell, id: spell === weapon.spell ? weapon.id : -1 }, plan, armor));
 }

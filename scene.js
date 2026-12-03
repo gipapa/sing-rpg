@@ -1,6 +1,6 @@
 import {equipment, realms, elements} from './catalog.js';
 import {drawDrumSpell} from './drum-spells.js';
-import {legendOf, drawLegendWeapon} from './legends.js';
+import {legendOf, drawLegendWeapon, drawLegendArmor} from './legends.js';
 const world = document.querySelector('#world');
 const ctx = world.getContext('2d');
 const backdrop = document.createElement('canvas');
@@ -118,9 +118,10 @@ const vistas={forest:backdrop,ice:buildVista(true),ember:buildVista(false)};
 const characterColors = ['#ba805c', '#75909a', ...realms.map((r) => r.color)];
 function hero(c, x, y, gear, person, attack, step, weaponAngle, weaponOpacity = 1, lean = 0) {
   const [body, head] = gear.map((id) => equipment[id]);
+  const armor = legendOf(gear[0]);
   const legend = legendOf(gear[2]), weapon = legend ? null : equipment[gear[2]];
-  const cloak = body?.color || characterColors[person];
-  const trim = body ? realms[body.country].color : '#a8b8ab';
+  const cloak = armor?.metal ?? body?.color ?? characterColors[person];
+  const trim = armor?.color ?? (body ? realms[body.country].color : '#a8b8ab');
   c.save();
   c.translate(Math.round(x), Math.round(y));
   if (lean) {
@@ -175,6 +176,7 @@ function hero(c, x, y, gear, person, attack, step, weaponAngle, weaponOpacity = 
     if (person % 2 === 0) rect(c, -7, -35, 2, 4, ornament);
   }
   rect(c, 4, -20, 4, 7, trim);
+  if (armor) drawLegendArmor(c, armor);
   rect(c, 7, -16, 4, 3, '#d6a07b');
   c.translate(9, -14);
   if (weaponOpacity < 1) c.globalAlpha = weaponOpacity;
