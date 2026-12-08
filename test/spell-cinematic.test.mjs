@@ -69,8 +69,7 @@ for (const [id, plan] of Object.entries(plans)) {
       assert.ok(shot[1]);
       const ctx = { color: '#a1dcf2', reduced, spell: { id }, foeY: 163, art: { width: 240, height: 200 } };
       const w = plan.warp ? plan.warp(t) : warp(t, plan.impact);
-      // New legendary plans also guard against alphas that real canvases would ignore.
-      const strict = id.startsWith('legend-');
+      const strict = id === 'stars' || id.startsWith('legend-');
       plan.back(mockContext(strict), t, w, ctx);
       plan.front(mockContext(strict), t, w, ctx);
       assert.ok(Number.isFinite(plan.shake(t)));

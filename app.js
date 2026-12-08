@@ -207,37 +207,44 @@ function focusBattle(on) {
   if (on) $('battleMenuToggle').focus({ preventScroll: true });
   else battleEntry.focus({ preventScroll: true });
 }
+function updateBattleText(id, text) {
+  const field = $(id);
+  if (field.textContent !== text) field.textContent = text;
+}
 function renderBattle() {
   const trip = data.runs[data.country],
     area = currentArea(trip),
     realm = realms[data.country];
   const foe = monsters[trip.foe],
     battle = trip.stage === 'battle';
-  $('routeName').textContent =
-    realm.name + ' · 第 ' + (Math.floor(trip.step / 3) + 1) + ' 區 · ' + area.element + '相';
-  $('location').textContent = realm.land[area.land];
-  $('teamNames').textContent = data.name + '　×　' + companions[data.partner - 1] + (party.length > 1 ? '　＋' + (party.length - 1) : '');
-  $('phase').textContent = battle ? foe.type + '戰' : trip.stage === 'loot' ? '取得裝備' : '探索中';
-  $('enemy').textContent = battle
+  updateBattleText('routeName',
+    realm.name + ' · 第 ' + (Math.floor(trip.step / 3) + 1) + ' 區 · ' + area.element + '相');
+  updateBattleText('location', realm.land[area.land]);
+  updateBattleText('teamNames', data.name + '　×　' + companions[data.partner - 1] + (party.length > 1 ? '　＋' + (party.length - 1) : ''));
+  updateBattleText('phase', battle ? foe.type + '戰' : trip.stage === 'loot' ? '取得裝備' : '探索中');
+  updateBattleText('enemy', battle
     ? foe.name
     : trip.stage === 'loot'
       ? [equipment[trip.drop].name, ...[trip.legend, trip.legendArmor].flatMap(index => {
         const item = legendEquipment[index];
         return item ? [item.type + '・' + item.name] : [];
       })].join('　＋　')
-      : '前往' + realm.land[area.land];
-  $('hp').max = trip.maxHp || 1;
-  $('hp').value = battle ? trip.hp : 0;
-  $('hpText').textContent = battle ? trip.hp + ' / ' + trip.maxHp : '—';
+      : '前往' + realm.land[area.land]);
+  const hp = $('hp');
+  const maxHp = trip.maxHp || 1;
+  const currentHp = battle ? trip.hp : 0;
+  if (hp.max !== maxHp) hp.max = maxHp;
+  if (hp.value !== currentHp) hp.value = currentHp;
+  updateBattleText('hpText', battle ? trip.hp + ' / ' + trip.maxHp : '—');
   const suspended = mic && (mic.context.state !== 'running' || mic.track.muted);
-  $('battleHint').textContent = suspended
+  const hint = suspended
     ? '收音暫停，' + Math.max(1, Math.ceil(10 - micPaused)) + ' 秒後切換自動攻擊。'
     : battle
       ? (mic ? (voice ? '聽音攻擊' : '等待聲音') : '自動攻擊') + ' · ' + trip.message
       : trip.stage === 'loot'
         ? '戰利品已收入全隊收藏，稍後自動' + (trip.step === 11 ? '從本國第一關重新遠征。' : '前往下一關。')
         : '與夥伴一起前進中。';
-  if (inputNotice && !suspended) $('battleHint').textContent += ' · ' + inputNotice;
+  updateBattleText('battleHint', inputNotice && !suspended ? hint + ' · ' + inputNotice : hint);
 }
 function automaticAttack(reason) {
   $('micStatus').hidden = true;

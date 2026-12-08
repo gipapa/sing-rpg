@@ -132,7 +132,7 @@ def spells():
     click("[data-tab=books]")
     click("#legendTab")
     click("#legendBook article:first-child button")
-    wait("spellDialog.open && spellProgress.style.width !== '0%'")
+    wait("spellDialog.open && spellProgress.style.transform && spellProgress.style.transform !== 'scaleX(0)'")
     click("#skipSpell")
     check(f"{plans}.length === 1 && {plans}[0].name.endsWith('spell-forest.js')")
     for simple in (True, False):

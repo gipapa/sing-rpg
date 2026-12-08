@@ -3,8 +3,21 @@ import { FOE, duration, span, eases, rand, warp, cameraAt } from './spell-fx.js'
 import { loadSpellPlan } from './spell-plans.js';
 import { armorChargePlan } from './spell-armor.js';
 
+function makeVignette() {
+  const layer = document.createElement('canvas');
+  layer.width = 960;
+  layer.height = 480;
+  const c = layer.getContext('2d');
+  const gradient = c.createRadialGradient(480, 240, 160, 480, 240, 560);
+  gradient.addColorStop(0, '#00000000');
+  gradient.addColorStop(1, '#000000c0');
+  c.fillStyle = gradient;
+  c.fillRect(0, 0, layer.width, layer.height);
+  return layer;
+}
+
 // Screen-space finishing in a 960×480 frame: lines, flashes, vignette and the title card.
-function drawOverlay(c, t, ctx, plan, whip) {
+function drawOverlay(c, t, ctx, plan, whip, vignette) {
   const { color, reduced, spell } = ctx;
   if (!reduced) {
     c.globalCompositeOperation = 'lighter';
@@ -47,9 +60,8 @@ function drawOverlay(c, t, ctx, plan, whip) {
       c.fillRect(0, 0, 960, 480);
     }
   }
-  const v = c.createRadialGradient(480, 240, 160, 480, 240, 560);
-  v.addColorStop(0, '#00000000'); v.addColorStop(1, '#000000c0');
-  c.globalAlpha = 1; c.fillStyle = v; c.fillRect(0, 0, 960, 480);
+  c.globalAlpha = 1;
+  c.drawImage(vignette, 0, 0);
   const end = plan.duration ?? duration, titleAt = plan.titleAt ?? 10000;
   if (t >= titleAt) {
     const k = span(t, titleAt, titleAt + 700), out = 1 - span(t, end - 400, end), scale = 1.12 - .12 * eases.out(k);
@@ -75,6 +87,7 @@ export function spellCinematic(dialog) {
   const progress = dialog.querySelector('#spellProgress');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let playback = null, frame = 0, bars = 22;
+  let vignette;
   function finish(completed) {
     if (!playback) return;
     const { resolve } = playback;
@@ -90,8 +103,13 @@ export function spellCinematic(dialog) {
     if (!playback) return;
     const state = playback;
     // Hidden time does not skip the cinematic or settle damage in the background.
-    if (!document.hidden) state.elapsed += Math.max(0, Math.min(100, now - state.last));
+    const delta = now - state.last;
     state.last = now;
+    if (document.hidden) {
+      frame = requestAnimationFrame(paint);
+      return;
+    }
+    state.elapsed += Math.max(0, Math.min(100, delta));
     const { armor, foe } = state.scene;
     const spell = state.style.spell;
     const chargeTime = armor ? armorChargePlan.duration : 0;
@@ -115,15 +133,17 @@ export function spellCinematic(dialog) {
       back: g => plan.back(g, t, w, ctx), front: g => plan.front(g, t, w, ctx) });
     c.save();
     c.scale(canvas.width / 960, canvas.height / 480);
-    drawOverlay(c, t, ctx, plan, whip);
+    vignette ??= makeVignette();
+    drawOverlay(c, t, ctx, plan, whip, vignette);
     c.restore();
     // Bars widen to cinemascope on close-ups and the impact.
     const wide = plan.close.some(([a, b]) => t >= a && t < b);
     bars += ((wide && !reduced.matches ? 48 : 22) - bars) * .12;
     const bar = Math.round(bars * canvas.height / 480);
     c.fillStyle = '#050a12'; c.fillRect(0, 0, canvas.width, bar); c.fillRect(0, canvas.height - bar, canvas.width, bar);
-    label.textContent = charging ? armor.name + '・' + shot[1] : shot[1];
-    progress.style.width = Math.min(100, state.elapsed / total * 100) + '%';
+    const caption = charging ? armor.name + '・' + shot[1] : shot[1];
+    if (label.textContent !== caption) label.textContent = caption;
+    progress.style.transform = 'scaleX(' + Math.min(1, state.elapsed / total) + ')';
     if (state.elapsed >= total) finish(true);
     else frame = requestAnimationFrame(paint);
   }
@@ -138,7 +158,7 @@ export function spellCinematic(dialog) {
         const state = { style, scene, resolve, elapsed: 0 };
         playback = state;
         label.textContent = '正在載入分鏡…';
-        progress.style.width = '0%';
+        progress.style.transform = 'scaleX(0)';
         c.clearRect(0, 0, canvas.width, canvas.height);
         dialog.showModal();
         loadSpellPlan(style.spell.id).then(async plan => {

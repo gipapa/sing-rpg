@@ -11,6 +11,7 @@ import { monsters, realms } from '../catalog.js';
 async function verifyPlayer(legend, plan, armor) {
   const keys = ['document', 'requestAnimationFrame', 'cancelAnimationFrame', 'matchMedia', 'Image'];
   const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
+  let imagesDrawn = 0;
   function context() {
     let depth = 0;
     return new Proxy({}, {
@@ -24,6 +25,7 @@ async function verifyPlayer(legend, plan, armor) {
           return { addColorStop: n => assert.ok(n >= 0 && n <= 1) };
         };
         return (...args) => {
+          if (key === 'drawImage') imagesDrawn++;
           for (const arg of args) if (typeof arg === 'number') assert.ok(Number.isFinite(arg), key);
           if (key === 'arc' || key === 'ellipse') assert.ok(args[2] >= 0);
         };
@@ -50,9 +52,12 @@ async function verifyPlayer(legend, plan, armor) {
     const { country } = legend;
     const scene = { country, area: { land: 3, element: realms[country].sub[0] }, gear: [armor?.id ?? -1, -1, legend.id], armor,
       foe: monsters.find(m => m.country === country && m.base === 3) };
-    const captions = new Set(), handlers = {};
+    const captions = [], handlers = {};
     const nodes = { canvas: canvas(960, 480), '#spellProgress': { style: {} }, '#skipSpell': {}, '#spellTitle': {}, '#spellCaster': {},
-      '#spellShot': { set textContent(v) { captions.add(v); } } };
+      '#spellShot': {
+        get textContent() { return captions.at(-1); },
+        set textContent(value) { captions.push(value); }
+      } };
     const dialog = { open: false, style: { setProperty() {} }, querySelector: s => nodes[s],
       addEventListener: (name, fn) => { handlers[name] = fn; },
       showModal() { this.open = true; }, close() { this.open = false; handlers.close?.(); } };
@@ -63,20 +68,22 @@ async function verifyPlayer(legend, plan, armor) {
       const pending = [...queue.values()]; queue.clear(); pending.forEach(fn => fn(now));
     }
     for (const fewer of [false, true]) for (const foe of [scene.foe, null]) {
-      reduced = fewer; captions.clear();
+      reduced = fewer; captions.length = 0;
       let settled = 0;
       const firstFrame = new Promise(resolve => { frameRequested = resolve; });
       const result = player.play(style, { ...scene, foe }, '示範主角').then(value => { settled++; return value; });
       await Promise.race([firstFrame, result]);
       assert.ok(queue.size, 'playback scheduled its first frame');
       frameRequested = null;
-      captions.clear();
+      captions.length = 0;
       // Actual time is capped to 100 ms/frame, so drive enough frames for the full duration.
       for (let i = 0; i < 40; i++) tick();
       document.hidden = true;
-      const progress = nodes['#spellProgress'].style.width;
+      const progress = nodes['#spellProgress'].style.transform;
+      const paintedImages = imagesDrawn;
       for (let i = 0; i < 30; i++) tick();
-      assert.equal(nodes['#spellProgress'].style.width, progress, 'hidden tab pauses');
+      assert.equal(nodes['#spellProgress'].style.transform, progress, 'hidden tab pauses');
+      assert.equal(imagesDrawn, paintedImages, 'hidden tab does not paint the scene');
       document.hidden = false;
       const totalDuration = (plan.duration ?? duration) + (armor ? armorChargePlan.duration : 0);
       for (let i = 0; queue.size && i < totalDuration / 20 + 2; i++) tick();
@@ -85,7 +92,7 @@ async function verifyPlayer(legend, plan, armor) {
       assert.equal(dialog.open, false);
       const expected = plan.shots.map(shot => shot[1]);
       if (armor) expected.unshift(armor.name + '・裝甲集氣', armor.name + '・裝甲爆發');
-      assert.deepEqual([...captions], [...new Set(expected)], 'armor leads into the unchanged spell shots');
+      assert.deepEqual(captions, expected, 'each shot publishes its caption once');
       assert.equal(queue.size, 0);
       nodes['#skipSpell'].onclick(); handlers.close(); player.cancel();
       assert.equal(settled, 1, 'completed playback resolves once');

@@ -1307,7 +1307,7 @@ body.songbook-battle { --score-panel-width: min(680px, 54vw); }
 .spell-footer { font-size: 13px; color: #d6d9e5; }
 .spell-footer button { flex: none; min-height: 44px; font-size: 13px; }
 .spell-progress { height: 3px; background: #283044; }
-.spell-progress i { display: block; height: 100%; background: var(--spell-color); }
+.spell-progress i { display: block; height: 100%; background: var(--spell-color); transform: scaleX(0); transform-origin: left center; }
 @media (max-width: 480px) {
   .spell-heading, .spell-footer { padding: 10px 12px; gap: 8px; }
   .spell-heading small { font-size: 10px; }
