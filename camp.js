@@ -9,6 +9,7 @@ import {
   skillText,
   startingGear,
   slots,
+  mountSlot,
   monsters,
   equipment,
   elements,
@@ -19,7 +20,8 @@ import { countdown } from './countdown.js';
 import { drumSpells, drumColors, drumStyle } from './drum-spells.js';
 import { drumVolume } from './drums.js';
 import { echoSettings, microphoneSettings, listMicrophones, microphoneSession } from './mic.js';
-import { legendEquipment, LEGEND_DROP_RATE, legendOf, equippedLegend, equipLegend, unequipLegend, legendIcon } from './legends.js';
+import { battleStyle, hasMountedSet, legendEquipment, legendMount, LEGEND_DROP_RATE, mountedCooldown,
+  legendOf, equippedLegend, equipLegend, unequipLegend, legendIcon } from './legends.js';
 import { hasCinematic } from './spell-plans.js';
 
 const $ = (id) => document.getElementById(id);
@@ -320,17 +322,24 @@ export function camp(game, persist, previewSpell = () => {}) {
     $('roleName').textContent = member === 0 ? '吟遊詩人' : member === game.partner ? '援護夥伴' : '同行夥伴';
     $('personName').textContent = characterName(game, member);
     $('skillName').textContent = member ? skills[member - 1] : '吟遊詩人出招';
-    $('skillText').textContent = member ? skillText[member - 1] : '跟著歌聲攻擊，和同行夥伴一起探索八國。';
+    function showGearSkill() {
+      $('skillText').textContent = member ? skillText[member - 1] : [
+        '跟著歌聲攻擊，和同行夥伴一起探索八國。',
+        equippedLegend(game, mountSlot) && '騎乘中，攻擊冷卻縮短 ' + (1 - mountedCooldown) * 100 + '%。',
+        hasMountedSet(game) && '套裝已啟用，滿能量施放「逸騎刀閃」。'
+      ].filter(Boolean).join(' ');
+    }
+    showGearSkill();
     $('partnerButton').hidden = member === 0;
     $('partnerButton').disabled = member === game.partner;
     $('partnerButton').textContent = member === game.partner ? '目前援護' : '設為援護夥伴';
     const gear = game.loadouts[member];
     $('loadout').replaceChildren(
-      ...slots.map((slot, i) => {
+      ...(member === 0 ? [...slots, '坐騎'] : slots).map((slot, i) => {
         const label = document.createElement('label'),
           select = document.createElement('select');
         label.textContent = slot;
-        select.add(new Option(startingGear[i], -1));
+        select.add(new Option(i === mountSlot ? '步行' : startingGear[i], -1));
         for (const id of Object.keys(game.owned)) {
           const item = equipment[id];
           if (item.slot === i) select.add(new Option(item.name, id));
@@ -347,7 +356,7 @@ export function camp(game, persist, previewSpell = () => {}) {
             select.append(group);
           }
         }
-        select.value = gear[i];
+        select.value = gear[i] ?? -1;
         select.onchange = () => {
           const value = Number(select.value);
           const legend = legendOf(value);
@@ -358,6 +367,7 @@ export function camp(game, persist, previewSpell = () => {}) {
           }
           persist();
           portrait($('portrait'), gear, member);
+          showGearSkill();
           renderSummary();
         };
         label.append(select);
@@ -408,10 +418,13 @@ export function camp(game, persist, previewSpell = () => {}) {
         line('small', legend.type + ' · ' + (have ? '已取得 ×' + have + (current ? ' · 裝備中' : '') : '未取得'));
         line('strong', legend.name);
         line('small', '掉落：' + realm.name + '・' + legend.boss + '（' + LEGEND_DROP_RATE * 100 + '%）');
-        line('p', legend.spell ? '技能「' + legend.spell.name + '」· 傷害 ' + legend.spell.damage : '施放集氣招式前，追加裝甲的集氣爆發。');
+        const isMount = legend === legendMount;
+        line('p', isMount
+          ? '平時騎乘，攻擊冷卻縮短 ' + (1 - mountedCooldown) * 100 + '%。搭配蝕月龍鐮、蝕月龍鱗甲，啟用「逸騎刀閃」。'
+          : legend.spell ? '技能「' + legend.spell.name + '」· 傷害 ' + legend.spell.damage : '施放集氣招式前，追加裝甲的集氣爆發。');
         const actions = document.createElement('div');
         actions.className = 'legend-actions';
-        const preview = button(legend.spell ? (ready ? '預覽技能' : '動畫製作中') : '預覽集氣爆發', () => previewSpell(legend));
+        const preview = button(isMount ? '預覽套裝招式' : legend.spell ? (ready ? '預覽技能' : '動畫製作中') : '預覽集氣爆發', () => previewSpell(legend));
         preview.disabled = !ready;
         actions.append(preview);
         if (have) {
@@ -556,10 +569,13 @@ export function camp(game, persist, previewSpell = () => {}) {
       simpleAnimations.checked = !!game.simpleAnimations;
       const legend = equippedLegend(game);
       const armor = equippedLegend(game, 0);
-      $('legendSpellNote').hidden = !legend && !armor;
+      const mount = equippedLegend(game, mountSlot);
+      $('legendSpellNote').hidden = !legend && !armor && !mount;
       $('legendSpellNote').textContent = [
-        legend && '「' + legend.name + '」的集氣招式為「' + legend.spell.name + '」。',
-        armor && '「' + armor.name + '」會在集氣招式前追加爆發演出。'
+        hasMountedSet(game) ? '終關套裝的集氣招式為「' + battleStyle(game).spell.name + '」。'
+          : legend && '「' + legend.name + '」的集氣招式為「' + legend.spell.name + '」。',
+        armor && '「' + armor.name + '」會在集氣招式前追加爆發演出。',
+        mount && '戰馬已裝備，攻擊冷卻縮短 ' + (1 - mountedCooldown) * 100 + '%。'
       ].filter(Boolean).join(' ');
       $('nameStatus').textContent = '';
     }
@@ -614,7 +630,7 @@ export function camp(game, persist, previewSpell = () => {}) {
         ? (intro ? companions[0] : realm.friend) +
           ' 加入隊伍' +
           (!intro ? '　·　取得 ' + equipment[game.lastDrop].name : '') +
-          (!intro ? [game.lastLegend, game.lastLegendArmor].map(index => {
+          (!intro ? [game.lastLegend, game.lastLegendArmor, game.lastLegendMount].map(index => {
             const item = legendEquipment[index];
             return item ? '　·　' + item.type + ' ' + item.name : '';
           }).join('') : '')

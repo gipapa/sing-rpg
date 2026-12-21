@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { legends, legendArmors, legendEquipment, LEGEND_BASE, LEGEND_DROP_RATE, rollLegend, rollLegendArmor, equipLegend, unequipLegend, equippedLegend, battleStyle, isLegendId } from '../legends.js';
-import { newGame, equipment, monsters, realms } from '../catalog.js';
-import { castSpell, newTrip } from '../adventure.js';
+import { legends, legendArmors, legendEquipment, legendMount, hasMountedSet, mountedSetSpell, LEGEND_BASE, LEGEND_DROP_RATE, rollLegend, rollLegendArmor, rollLegendMount, equipLegend, unequipLegend, equippedLegend, battleStyle, isLegendId } from '../legends.js';
+import { newGame, equipment, monsters, realms, finalRealm, mountSlot } from '../catalog.js';
+import { advance, castSpell, newTrip } from '../adventure.js';
 import { forestPlan } from '../spell-forest.js';
 import { hasCinematic } from '../spell-plans.js';
 
@@ -72,7 +72,7 @@ test('only sovereign victories can drop a legend, alongside the regular reward',
 
 test('each realm has one collectible armor with its own drop and a stable equipment ID', () => {
   const game = newGame();
-  assert.equal(legendEquipment.length, 16);
+  assert.equal(legendEquipment.length, 17);
   assert.equal(legendArmors.length, realms.length);
   for (const [country, armor] of legendArmors.entries()) {
     assert.equal(armor.slot, 0);
@@ -86,6 +86,70 @@ test('each realm has one collectible armor with its own drop and a stable equipm
     assert.equal(rollLegendArmor(game, country, () => .19), armor.index);
     assert.equal(game.legends[armor.index], 1);
     assert.equal(game.legends[country], undefined);
+  }
+});
+
+test('the final boss can drop all three pieces independently and records the horse on first clear', () => {
+  const original = Math.random;
+  const game = newGame();
+  game.story = null;
+  game.country = finalRealm;
+  const trip = game.runs[finalRealm] = newTrip(finalRealm);
+  Object.assign(trip, { step: 11, stage: 'battle', hp: 4 });
+  try {
+    const rolls = [0, .11, .19, .12];
+    Math.random = () => rolls.shift();
+    assert.equal(castSpell(game, legends[0].spell), 'chapter');
+    assert.equal(rolls.length, 0);
+    assert.equal(trip.legend, legends[finalRealm].index);
+    assert.equal(trip.legendArmor, legendArmors[finalRealm].index);
+    assert.equal(trip.legendMount, legendMount.index);
+    assert.equal(game.lastLegendMount, legendMount.index);
+    assert.equal(game.legends[legendMount.index], 1);
+    assert.equal(rollLegendMount(game, finalRealm, () => .2), null);
+    assert.equal(rollLegendMount(game, 0, () => 0), null);
+  } finally {
+    Math.random = original;
+  }
+});
+
+test('a horse equips in legacy saves and the ultimate requires all three exact set pieces', () => {
+  const game = newGame();
+  game.loadouts[0] = [-1, -1, -1];
+  const armor = legendArmors[finalRealm];
+  [legends[finalRealm], armor, legendMount, legendArmors[0]].forEach(item => { game.legends[item.index] = 1; });
+  equipLegend(game, armor.index);
+  equipLegend(game, legends[finalRealm].index);
+  assert.equal(battleStyle(game).spell.name, '終夜月蝕');
+  equipLegend(game, legendMount.index);
+  assert.equal(game.loadouts[0][1], -1);
+  assert.equal(equippedLegend(game, mountSlot), legendMount);
+  assert.ok(hasMountedSet(game));
+  assert.equal(battleStyle(game).spell, mountedSetSpell);
+  assert.ok(hasCinematic(mountedSetSpell));
+  equipLegend(game, legendArmors[0].index);
+  assert.equal(hasMountedSet(game), false);
+  assert.equal(battleStyle(game).spell.name, '終夜月蝕');
+  unequipLegend(game, mountSlot);
+  assert.equal(equippedLegend(game, mountSlot), null);
+  assert.equal(equippedLegend(game, 0), legendArmors[0]);
+});
+
+test('the mounted attack interval is 25% shorter in automatic and microphone modes', () => {
+  for (const mounted of [true, false]) {
+    const game = newGame();
+    game.story = null;
+    if (mounted) {
+      game.legends[legendMount.index] = 1;
+      equipLegend(game, legendMount.index);
+    }
+    const trip = game.runs[0] = newTrip(0);
+    Object.assign(trip, { foe: 0, stage: 'battle', hp: 20, maxHp: 20 });
+    assert.equal(advance(game, .74, true), undefined);
+    assert.equal(advance(game, .01, true), mounted ? 'hit' : undefined);
+    assert.equal(advance(game, 0, true, 2), 'hit');
+    assert.equal(trip.soundCooldown, mounted ? 1.5 : 2);
+    assert.equal(advance(game, 1.5, true, 2), mounted ? 'hit' : undefined);
   }
 });
 

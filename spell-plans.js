@@ -2,7 +2,8 @@
 const modules = {
   stars: 'stars', rings: 'rings', petals: 'petals',
   'legend-0': 'forest', 'legend-1': 'tide', 'legend-2': 'forge', 'legend-3': 'frost',
-  'legend-4': 'gale', 'legend-5': 'amber', 'legend-6': 'thunder', 'legend-7': 'eclipse'
+  'legend-4': 'gale', 'legend-5': 'amber', 'legend-6': 'thunder', 'legend-7': 'eclipse',
+  'mounted-slash': 'mounted'
 };
 export const hasCinematic = spell => Object.hasOwn(modules, spell.id);
 export async function loadSpellPlan(id) {

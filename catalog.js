@@ -114,6 +114,8 @@ export const realms = [
 ];
 
 export const slots = ['衣裝', '頭飾', '武器'];
+export const finalRealm = realms.length - 1;
+export const mountSlot = 3;
 const forms = ['冠紋', '裂紋', '環紋', '羽紋', '棘紋', '星紋', '角紋', '鏡紋'];
 const materials = ['赤銅', '月銀', '黑鐵', '琥珀', '青玉', '白骨', '霜晶', '星鋼'];
 const materialColors = ['#ce886e', '#d7d8c3', '#888798', '#e8af67', '#74b2a2', '#ddcba7', '#a9d4e7', '#b6afda'];
@@ -192,12 +194,13 @@ export function newGame() {
     runs: {},
     seen: {},
     owned: {},
-    loadouts: Array.from({ length: 10 }, () => [-1, -1, -1]),
+    loadouts: Array.from({ length: 10 }, (_, member) => member === 0 ? [-1, -1, -1, -1] : [-1, -1, -1]),
     total: 0,
     story: -1,
     lastDrop: null,
     lastLegend: null,
     lastLegendArmor: null,
+    lastLegendMount: null,
     legends: {},
     simpleAnimations: false
   };

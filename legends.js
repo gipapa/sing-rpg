@@ -1,4 +1,4 @@
-import { realms } from './catalog.js';
+import { finalRealm, mountSlot, realms } from './catalog.js';
 import { drumStyle } from './drum-spells.js';
 
 // Legendary gear lives outside the regular equipment list and collection counts.
@@ -61,7 +61,17 @@ export const legendArmors = armorDefs.map(([name, color, metal, crest], country)
   return { id: LEGEND_BASE + index, index, name, color, metal, crest, country,
     boss: realms[country].boss, slot: 0, type: '傳說裝甲' };
 });
-export const legendEquipment = [...legends, ...legendArmors];
+const mountIndex = legends.length + legendArmors.length;
+export const mountedCooldown = 0.75;
+export const legendMount = {
+  id: LEGEND_BASE + mountIndex, index: mountIndex, name: '戰馬', country: finalRealm,
+  boss: realms[finalRealm].boss, slot: mountSlot, type: '傳說坐騎', color: '#e3bd83', metal: '#5c4a65'
+};
+export const legendEquipment = [...legends, ...legendArmors, legendMount];
+export const mountedSetSpell = {
+  ...legends[finalRealm].spell,
+  id: 'mounted-slash', name: '逸騎刀閃', color: legendMount.color
+};
 
 export const isLegendId = (id) => Number.isInteger(id) && id >= LEGEND_BASE && id < LEGEND_BASE + legendEquipment.length;
 export const legendOf = (id) => (isLegendId(id) ? legendEquipment[id - LEGEND_BASE] : null);
@@ -71,8 +81,15 @@ export function equippedLegend(game, slot = 2) {
   return legend?.slot === slot && game.legends?.[legend.index] ? legend : null;
 }
 
+export function hasMountedSet(game) {
+  return equippedLegend(game, mountSlot) === legendMount
+    && equippedLegend(game, 0) === legendArmors[finalRealm]
+    && equippedLegend(game, 2) === legends[finalRealm];
+}
+
 // A legendary weapon replaces the chosen drum spell; unequipping restores the setting.
 export function battleStyle(game) {
+  if (hasMountedSet(game)) return { spell: mountedSetSpell, tint: null, color: mountedSetSpell.color };
   const legend = equippedLegend(game);
   return legend ? { spell: legend.spell, tint: null, color: legend.color } : drumStyle(game);
 }
@@ -82,8 +99,10 @@ export function equipLegend(game, index) {
   if (!legend || !game.legends?.[index]) return false;
   const { slot } = legend;
   const gear = game.loadouts[0];
-  const previousKey = slot === 2 ? 'weaponBeforeLegend' : 'armorBeforeLegend';
-  if (legendOf(gear[slot])?.slot !== slot) game[previousKey] = gear[slot];
+  if (slot !== mountSlot && legendOf(gear[slot])?.slot !== slot) {
+    const previousKey = slot === 2 ? 'weaponBeforeLegend' : 'armorBeforeLegend';
+    game[previousKey] = gear[slot];
+  }
   gear[slot] = legend.id;
   return true;
 }
@@ -91,6 +110,10 @@ export function equipLegend(game, index) {
 export function unequipLegend(game, slot = 2) {
   const gear = game.loadouts[0];
   if (legendOf(gear[slot])?.slot !== slot) return;
+  if (slot === mountSlot) {
+    gear[slot] = -1;
+    return;
+  }
   const previousKey = slot === 2 ? 'weaponBeforeLegend' : 'armorBeforeLegend';
   const previous = game[previousKey];
   gear[slot] = Number.isInteger(previous) && previous >= 0 && game.owned[previous] ? previous : -1;
@@ -105,9 +128,11 @@ function rollLegendItem(game, item, random) {
   return index;
 }
 
-// A sovereign rolls separately for both of its legendary items.
+// Each legendary reward gets its own roll.
 export const rollLegend = (game, country, random = Math.random) => rollLegendItem(game, legends[country], random);
 export const rollLegendArmor = (game, country, random = Math.random) => rollLegendItem(game, legendArmors[country], random);
+export const rollLegendMount = (game, country, random = Math.random) =>
+  rollLegendItem(game, country === finalRealm ? legendMount : null, random);
 
 // Pixel sprite with the grip at the origin, pointing up (-y), like regular weapons.
 export function drawLegendWeapon(c, legend, silhouette = false) {
@@ -187,11 +212,50 @@ export function drawLegendArmor(c, armor, silhouette = false) {
   if (!silhouette) drawArmorCrest(c, armor, -2, -21, 1);
 }
 
+// The feet use whole-pixel offsets so the horse stays sharp on the field canvas.
+export function drawLegendMount(c, step = 0, silhouette = false) {
+  const ink = '#111822', shade = '#3b3149';
+  const pixel = (x, y, width, height, color) => {
+    c.fillStyle = silhouette ? ink : color;
+    c.fillRect(x, y, width, height);
+  };
+  for (const [x, stride, far] of [[-16, -step, true], [12, step, true], [-12, step, false], [15, -step, false]]) {
+    pixel(x, -17, 5, 8, far ? shade : legendMount.metal);
+    pixel(x + stride, -10, 4, 8, far ? shade : '#776076');
+    pixel(x + stride * 2, -3 + (far && stride ? -1 : 0), 6, 3, ink);
+  }
+  pixel(-25, -21, 8, 4, '#bca98e');
+  pixel(-27, -17 + step, 8, 5, '#d4c4a8');
+  pixel(-20, -24, 37, 13, ink);
+  pixel(-17, -25, 31, 12, legendMount.metal);
+  pixel(-12, -25, 21, 8, '#897083');
+  pixel(-8, -26, 15, 5, '#552f4e');
+  pixel(-7, -26, 14, 2, legendMount.color);
+  pixel(4, -22, 3, 10, '#be915f');
+  pixel(9, -29, 10, 17, '#68546e');
+  pixel(9, -34, 5, 14, '#c6b8a8');
+  pixel(8, -26, 4, 7, '#d4c4a8');
+  pixel(11, -34, 8, 13, ink);
+  pixel(13, -36, 6, 13, '#91778d');
+  pixel(12, -40, 3, 5, '#776076');
+  pixel(17, -40, 3, 6, '#776076');
+  pixel(18, -33, 6, 9, '#a48793');
+  pixel(22, -29, 6, 6, '#d6b9a8');
+  pixel(23, -24, 5, 2, ink);
+  pixel(19, -32, 2, 2, '#f9d48c');
+  pixel(21, -29, 2, 7, legendMount.color);
+}
+
 export function legendIcon(canvas, legend, owned) {
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, canvas.width, canvas.height);
   c.save();
-  if (legend.slot === 0) {
+  if (legend.slot === mountSlot) {
+    const scale = Math.min(canvas.width / 61, canvas.height / 46);
+    c.translate(canvas.width / 2, canvas.height - 8);
+    c.scale(scale, scale);
+    drawLegendMount(c, 0, !owned);
+  } else if (legend.slot === 0) {
     const scale = Math.max(1, Math.floor(canvas.width / 24));
     c.translate(canvas.width / 2, canvas.height / 2 + scale * 17);
     c.scale(scale, scale);

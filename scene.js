@@ -1,6 +1,6 @@
 import {equipment, realms, elements} from './catalog.js';
 import {drawDrumSpell} from './drum-spells.js';
-import {legendOf, drawLegendWeapon, drawLegendArmor} from './legends.js';
+import {legendOf, drawLegendWeapon, drawLegendArmor, drawLegendMount} from './legends.js';
 const world = document.querySelector('#world');
 const ctx = world.getContext('2d');
 const backdrop = document.createElement('canvas');
@@ -116,7 +116,7 @@ function buildVista(ice) {
 }
 const vistas={forest:backdrop,ice:buildVista(true),ember:buildVista(false)};
 const characterColors = ['#ba805c', '#75909a', ...realms.map((r) => r.color)];
-function hero(c, x, y, gear, person, attack, step, weaponAngle, weaponOpacity = 1, lean = 0) {
+function hero(c, x, y, gear, person, attack, step, weaponAngle, weaponOpacity = 1, lean = 0, riding = false) {
   const [body, head] = gear.map((id) => equipment[id]);
   const armor = legendOf(gear[0]);
   const legend = legendOf(gear[2]), weapon = legend ? null : equipment[gear[2]];
@@ -132,10 +132,16 @@ function hero(c, x, y, gear, person, attack, step, weaponAngle, weaponOpacity = 
   rect(c, -8, -23, 10, 15, cloak);
   rect(c, -10, -12, 11, 5, cloak);
   rect(c, -12, -9, 9, 3, trim);
-  rect(c, -5, -10, 4, 9, '#28323f');
-  rect(c, 2, -9, 4, 8, '#28323f');
-  rect(c, -6, -2 - step, 5, 2, '#121e29');
-  rect(c, 2, -2 + step, 6, 2, '#121e29');
+  if (riding) {
+    rect(c, -2, -10, 10, 4, '#313848');
+    rect(c, 4, -7, 4, 6, '#43475a');
+    rect(c, 4, -2, 6, 2, '#121e29');
+  } else {
+    rect(c, -5, -10, 4, 9, '#28323f');
+    rect(c, 2, -9, 4, 8, '#28323f');
+    rect(c, -6, -2 - step, 5, 2, '#121e29');
+    rect(c, 2, -2 + step, 6, 2, '#121e29');
+  }
   rect(c, -4, -23, 9, 14, body?.base === 1 ? cloak : '#4a5966');
   rect(c, -4, -21, 8, 4, trim);
   if (body?.base === 1) {
@@ -386,7 +392,7 @@ function weather(c, element, time) {
     else if (Math.sin(t) > 0.15) rect(c, drift, fall, element === '冰' ? 2 : 1, 2, color);
   }
 }
-export function draw({ time, country, area, loadouts, party, stage, foe, strike, drumEffect }) {
+export function draw({ time, country, area, loadouts, party, stage, foe, strike, drumEffect, mounted }) {
   ctx.drawImage(landscape(country, area.land), 0, 0);
   weather(ctx, area.element, time);
   const walking = stage === 'travel',
@@ -396,7 +402,7 @@ export function draw({ time, country, area, loadouts, party, stage, foe, strike,
   const spacing = 32;
   const visibleWidth = Math.min(W, (H * world.clientWidth) / Math.max(1, world.clientHeight));
   // Center the entire visible formation, including space for a sovereign and a lunging weapon.
-  const formationWidth = count * spacing + 108;
+  const formationWidth = count * spacing + (mounted ? 124 : 108);
   const scale = Math.min(1, visibleWidth / formationWidth);
   const lead = W / 2 + (count * spacing - 54) / 2;
   ctx.save();
@@ -408,10 +414,18 @@ export function draw({ time, country, area, loadouts, party, stage, foe, strike,
     const id = party[i];
     hero(ctx, lead - (i+1)*spacing, 174 + i%2, loadouts[id], id, i === 0 && reach > 0.6, i%2 ? step : -step);
   }
-  hero(ctx, lead + reach * 13, 178, loadouts[0], 0, reach > 0.2, step);
+  const heroX = lead + reach * (mounted ? 10 : 13) - (mounted ? 3 : 0);
+  if (mounted) {
+    ctx.save();
+    ctx.translate(Math.round(heroX), 178);
+    drawLegendMount(ctx, step * 2);
+    ctx.restore();
+  }
+  hero(ctx, heroX, mounted ? 157 + Math.abs(step) : 178, loadouts[0], 0, reach > 0.2, step, undefined, 1, 0, mounted);
   if (stage === 'battle' && foe) {
-    monster(ctx, lead + 46, 178, foe, foe.base === 5 ? 5 : 3, time, reach > 0.5);
-    if (reach > 0.3) rect(ctx, lead + 24, 153, 12, 2, '#ffe5b1');
+    const foeX = lead + (mounted ? 54 : 46);
+    monster(ctx, foeX, 178, foe, foe.base === 5 ? 5 : 3, time, reach > 0.5);
+    if (reach > 0.3) rect(ctx, foeX - 22, mounted ? 132 : 153, 12, 2, '#ffe5b1');
   }
   if (stage === 'loot') {
     disk(ctx, lead + 32, 164 + Math.round(Math.sin(time * 2)), 7, '#b48c4f');

@@ -2,13 +2,13 @@ import {draw,portrait} from './scene.js';
 import {advance,newTrip,currentArea,castSpell} from './adventure.js';
 import {listen,microphoneSettings} from './mic.js';
 import {battleScreenLock} from './screen.js';
-import {realms,monsters,equipment,companions,newGame,available,travelingParty} from './catalog.js';
+import {realms,monsters,equipment,companions,newGame,available,travelingParty,mountSlot} from './catalog.js';
 import {camp} from './camp.js';
 import {battleDrums} from './drums.js';
 import {songbook} from './songbook.js';
 import {spellCinematic} from './spell-cinematic.js';
 import {hasCinematic} from './spell-plans.js';
-import {battleStyle, equippedLegend, legendEquipment} from './legends.js';
+import {battleStyle, equippedLegend, legendArmors, legendEquipment, legendMount, mountedSetSpell} from './legends.js';
 import {claimGameSession, gameSave, SaveConflict} from './game-save.js';
 const $=id=>document.getElementById(id);
 const defaultList='https://music.apple.com/tw/playlist/華語流行樂-重溫熱播/pl.6d8228f57b864a4296dc02d9761a0d9b';
@@ -137,10 +137,11 @@ async function previewSpell(legend) {
   const foe = monsters.find((m) => m.country === country && m.base === 3);
   // Unowned weapons stay hidden: the hero keeps the current blade until the legend is found.
   const gear = [...data.loadouts[0]];
-  const armor = legend.slot === 0 ? legend : equippedLegend(data, 0);
+  const armor = legend === legendMount ? legendArmors[country] : legend.slot === 0 ? legend : equippedLegend(data, 0);
   if (armor) gear[0] = armor.id;
   if (legend.spell && data.legends[legend.index]) gear[2] = legend.id;
-  const style = legend.spell ? { spell: legend.spell, tint: null, color: legend.color } : battleStyle(data);
+  const spell = legend.spell ?? (legend === legendMount ? mountedSetSpell : equippedLegend(data)?.spell);
+  const style = spell ? { spell, tint: null, color: spell.color } : battleStyle(data);
   $('previewStatus').textContent = '';
   try {
     await cinematic.play(style, {
@@ -225,7 +226,7 @@ function renderBattle() {
   updateBattleText('enemy', battle
     ? foe.name
     : trip.stage === 'loot'
-      ? [equipment[trip.drop].name, ...[trip.legend, trip.legendArmor].flatMap(index => {
+      ? [equipment[trip.drop].name, ...[trip.legend, trip.legendArmor, trip.legendMount].flatMap(index => {
         const item = legendEquipment[index];
         return item ? [item.type + '・' + item.name] : [];
       })].join('　＋　')
@@ -417,6 +418,7 @@ function animate(ms) {
       stage: trip.stage,
       foe: monsters[trip.foe],
       strike: trip.strike,
+      mounted: !!equippedLegend(data, mountSlot),
       drumEffect: drums.effect(ms)
     });
     lastPaint = ms;

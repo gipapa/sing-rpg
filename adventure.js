@@ -1,5 +1,5 @@
-import { realms, monsters, equipment, elements, skills, sovereignWards } from './catalog.js';
-import { rollLegend, rollLegendArmor } from './legends.js';
+import { realms, monsters, equipment, elements, skills, sovereignWards, mountSlot } from './catalog.js';
+import { equippedLegend, mountedCooldown, rollLegend, rollLegendArmor, rollLegendMount } from './legends.js';
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 export function newTrip(country) {
@@ -131,6 +131,7 @@ function victory(game, trip) {
   game.lastDrop = trip.drop = reward.id;
   game.lastLegend = trip.legend = trip.step === 11 ? rollLegend(game, trip.country) : null;
   game.lastLegendArmor = trip.legendArmor = trip.step === 11 ? rollLegendArmor(game, trip.country) : null;
+  game.lastLegendMount = trip.legendMount = trip.step === 11 ? rollLegendMount(game, trip.country) : null;
   trip.stage = 'loot';
   trip.remaining = 2.6;
   if (trip.step === 11 && !game.cleared.includes(trip.country)) {
@@ -159,13 +160,14 @@ export function advance(game, dt, attacking, attackCooldown = 0) {
   trip.soundCooldown = Math.max(0, (trip.soundCooldown ?? 0) - dt);
   if (trip.stage === 'battle') {
     if (!attacking) return;
+    const cooldownFactor = equippedLegend(game, mountSlot) ? mountedCooldown : 1;
     if (attackCooldown > 0) {
       if (trip.soundCooldown > 1e-9) return;
-      trip.soundCooldown = attackCooldown;
+      trip.soundCooldown = attackCooldown * cooldownFactor;
     } else {
       trip.charge += dt;
-      if (trip.charge < 1) return;
-      trip.charge -= 1;
+      if (trip.charge + 1e-9 < cooldownFactor) return;
+      trip.charge = Math.max(0, trip.charge - cooldownFactor);
     }
     strike(game, trip);
     return trip.hp > 0 ? 'hit' : victory(game, trip);

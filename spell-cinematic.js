@@ -83,22 +83,80 @@ function drawOverlay(c, t, ctx, plan, whip, vignette) {
 
 export function spellCinematic(dialog) {
   const canvas = dialog.querySelector('canvas'), c = canvas.getContext('2d');
+  const video = dialog.querySelector('#spellVideo'), still = dialog.querySelector('#spellStill');
   const label = dialog.querySelector('#spellShot');
   const progress = dialog.querySelector('#spellProgress');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let playback = null, frame = 0, bars = 22;
   let vignette;
-  function finish(completed) {
+  function finish(completed, error) {
     if (!playback) return;
-    const { resolve } = playback;
+    const state = playback;
     playback = null;
     cancelAnimationFrame(frame);
-    dialog.close();
-    resolve(completed);
+    if (state.mediaActive) {
+      video.onerror = null;
+      if (video.hasAttribute('src')) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
+      video.hidden = still.hidden = true;
+      canvas.hidden = false;
+    }
+    if (dialog.open) dialog.close();
+    if (error) state.reject(error);
+    else state.resolve(completed);
   }
   dialog.querySelector('#skipSpell').onclick = () => finish(true);
   dialog.addEventListener('cancel', event => { event.preventDefault(); finish(true); });
   dialog.addEventListener('close', () => { if (!dialog.open) finish(false); });
+  function resumeVideo(state) {
+    const attempt = {};
+    state.videoAttempt = attempt;
+    video.play().catch(error => {
+      if (playback === state && state.videoAttempt === attempt) finish(false, error);
+    });
+  }
+  video?.ownerDocument.addEventListener('visibilitychange', () => {
+    const state = playback;
+    if (!state?.mediaActive || video.hidden) return;
+    if (document.hidden) {
+      state.videoAttempt = null;
+      video.pause();
+    } else if (!video.ended) resumeVideo(state);
+  });
+  function paintMedia(state, chargeTime, delta) {
+    const plan = state.plan;
+    if (!state.mediaActive) {
+      state.mediaActive = true;
+      canvas.hidden = true;
+      if (reduced.matches) {
+        still.src = plan.poster;
+        still.hidden = false;
+        state.stillTime = 0;
+      } else {
+        video.poster = plan.poster;
+        video.onerror = () => finish(false, Error('影片無法載入。'));
+        video.src = plan.video;
+        video.hidden = false;
+        resumeVideo(state);
+      }
+    }
+    if (state.stillTime !== undefined) {
+      state.stillTime += delta;
+      label.textContent = state.style.spell.name;
+      progress.style.transform = 'scaleX(' + Math.min(1, state.stillTime / 1200) + ')';
+      if (state.stillTime >= 1200) return finish(true);
+    } else {
+      const time = video.currentTime * 1000;
+      const caption = plan.chapters.findLast(([start]) => time >= start)?.[1] ?? state.style.spell.name;
+      if (label.textContent !== caption) label.textContent = caption;
+      progress.style.transform = 'scaleX(' + Math.min(1, (chargeTime + time) / (chargeTime + plan.duration)) + ')';
+      if (video.ended) return finish(true);
+    }
+    frame = requestAnimationFrame(paint);
+  }
   function paint(now) {
     if (!playback) return;
     const state = playback;
@@ -109,11 +167,13 @@ export function spellCinematic(dialog) {
       frame = requestAnimationFrame(paint);
       return;
     }
-    state.elapsed += Math.max(0, Math.min(100, delta));
+    const elapsed = Math.max(0, Math.min(100, delta));
+    state.elapsed += elapsed;
     const { armor, foe } = state.scene;
     const spell = state.style.spell;
     const chargeTime = armor ? armorChargePlan.duration : 0;
     const charging = state.elapsed < chargeTime;
+    if (state.plan.video && !charging) return paintMedia(state, chargeTime, elapsed);
     const plan = charging ? armorChargePlan : state.plan;
     const end = plan.duration ?? duration;
     const total = chargeTime + (state.plan.duration ?? duration);
@@ -155,7 +215,7 @@ export function spellCinematic(dialog) {
       dialog.querySelector('#spellCaster').textContent = name + '　對　' + (scene.foeName ?? scene.foe?.name ?? '星空');
       dialog.style.setProperty('--spell-color', style.color);
       return new Promise((resolve, reject) => {
-        const state = { style, scene, resolve, elapsed: 0 };
+        const state = { style, scene, resolve, reject, elapsed: 0 };
         playback = state;
         label.textContent = '正在載入分鏡…';
         progress.style.transform = 'scaleX(0)';
@@ -175,9 +235,7 @@ export function spellCinematic(dialog) {
           frame = requestAnimationFrame(paint);
         }).catch(error => {
           if (playback !== state) return;
-          playback = null;
-          dialog.close();
-          reject(error);
+          finish(false, error);
         });
       });
     },
