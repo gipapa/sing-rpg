@@ -1305,6 +1305,7 @@ body.songbook-battle { --score-panel-width: min(680px, 54vw); }
   background: #050a12;
   image-rendering: pixelated;
 }
+#spellCanvas.cinema-3d { image-rendering: auto; }
 .spell-footer { font-size: 13px; color: #d6d9e5; }
 .spell-footer button { flex: none; min-height: 44px; font-size: 13px; }
 .spell-progress { height: 3px; background: #283044; }

@@ -11,6 +11,8 @@ import { loadSpellPlan } from '../spell-plans.js';
 import { drumSpells } from '../drum-spells.js';
 
 import { legends, mountedSetSpell } from '../legends.js';
+import { directCut } from '../mounted/stage.js';
+import { contact } from '../mounted/director.js';
 
 const spells = [...drumSpells, ...legends.map(legend => legend.spell), mountedSetSpell];
 const plans = Object.fromEntries(await Promise.all(spells.map(async spell => [spell.id, await loadSpellPlan(spell.id)])));
@@ -83,6 +85,24 @@ test('reduced motion holds a steady camera', () => {
   for (const plan of Object.values(plans)) {
     assert.deepEqual(cameraAt(plan, 1500, true).cam, cameraAt(plan, 8000, true).cam);
   }
+});
+
+test('逸騎刀閃 keeps the 3D camera and rider on the in-game attack clock', () => {
+  const plan = plans[mountedSetSpell.id];
+  const shots = new Set();
+  for (let t = 0; t <= plan.duration; t += 10) {
+    const frame = directCut(t);
+    shots.add(frame.shot);
+    assert.ok(frame.camera.every(Number.isFinite), 'lens at ' + t);
+    assert.ok([...frame.rider, ...frame.mount, ...frame.pose.grip, ...frame.pose.axis].every(Number.isFinite));
+  }
+  assert.equal(shots.size, 22);
+  const still = directCut(plan.stillAt);
+  assert.equal(still.shot, 20, 'the still frames the rider and enemy together');
+  assert.deepEqual(still, directCut(plan.stillAt + 50), 'both hands hold before contact');
+  assert.ok(still.t < contact);
+  assert.equal(directCut(plan.impact).t, contact);
+  assert.equal(directCut(plan.titleAt).shot, 25);
 });
 
 test('hit-stop slows time briefly then resumes continuously', () => {

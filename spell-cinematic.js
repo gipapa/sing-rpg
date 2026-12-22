@@ -88,11 +88,20 @@ export function spellCinematic(dialog) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let playback = null, frame = 0, bars = 22;
   let vignette;
+  function releaseStage(state) {
+    state.stageController?.abort();
+    if (state.drawStage) {
+      state.drawStage = null;
+      canvas.height = 480;
+      canvas.classList.remove('cinema-3d');
+    }
+  }
   function finish(completed, error) {
     if (!playback) return;
     const state = playback;
     playback = null;
     cancelAnimationFrame(frame);
+    releaseStage(state);
     if (dialog.open) dialog.close();
     if (error) state.reject(error);
     else state.resolve(completed);
@@ -111,7 +120,7 @@ export function spellCinematic(dialog) {
       return;
     }
     state.elapsed += Math.max(0, Math.min(100, delta));
-    const { armor, foe } = state.scene;
+    const { armor } = state.scene;
     const spell = state.style.spell;
     const chargeTime = armor ? armorChargePlan.duration : 0;
     const charging = state.elapsed < chargeTime;
@@ -120,10 +129,36 @@ export function spellCinematic(dialog) {
     const total = chargeTime + (still ? 1200 : state.plan.duration ?? duration);
     const holding = still && !charging;
     const t = holding ? plan.stillAt : Math.min(charging ? state.elapsed : state.elapsed - chargeTime, plan.duration ?? duration);
+    const shot = plan.shots.findLast(([start]) => start <= t);
+    let caption = shot[1];
+    if (charging) caption = armor.name + '・' + caption;
+    if (holding) caption = spell.name;
+    if (label.textContent !== caption) label.textContent = caption;
+    progress.style.transform = 'scaleX(' + Math.min(1, state.elapsed / total) + ')';
+    if (!charging && state.drawStage) {
+      try {
+        if (canvas.height !== 540) {
+          canvas.height = 540;
+          canvas.classList.add('cinema-3d');
+        }
+        if (!holding || !state.held) state.drawStage(c, t);
+        state.held = holding;
+      } catch (error) {
+        console.warn('3D 演出中斷，接續播放平面分鏡。', error);
+        releaseStage(state);
+      }
+    }
+    if (charging || !state.drawStage) drawScene(state, plan, t, holding, charging);
+    if (state.elapsed >= total) finish(true);
+    else frame = requestAnimationFrame(paint);
+  }
+  function drawScene(state, plan, t, holding, charging) {
+    const { armor, foe } = state.scene;
+    const spell = state.style.spell;
     const w = plan.warp ? plan.warp(t) : warp(t, plan.impact);
     const quiet = holding || reduced.matches;
     const pose = plan.pose?.(t, w, quiet);
-    const { shot, cam, whip } = cameraAt(plan, t, quiet && !holding);
+    const { cam, whip } = cameraAt(plan, t, quiet && !holding);
     const ctx = {
       color: charging ? armor.color : state.style.color, reduced: quiet, spell, art: state.art, armor,
       foeY: FOE[1] - (foe?.base === 5 ? 5 : 3) * 5, pose
@@ -145,11 +180,6 @@ export function spellCinematic(dialog) {
     bars += ((wide && !quiet ? 48 : 22) - bars) * .12;
     const bar = Math.round(bars * canvas.height / 480);
     c.fillStyle = '#050a12'; c.fillRect(0, 0, canvas.width, bar); c.fillRect(0, canvas.height - bar, canvas.width, bar);
-    const caption = charging ? armor.name + '・' + shot[1] : holding ? spell.name : shot[1];
-    if (label.textContent !== caption) label.textContent = caption;
-    progress.style.transform = 'scaleX(' + Math.min(1, state.elapsed / total) + ')';
-    if (state.elapsed >= total) finish(true);
-    else frame = requestAnimationFrame(paint);
   }
   return {
     play(style, scene, name) {
@@ -167,6 +197,17 @@ export function spellCinematic(dialog) {
         dialog.showModal();
         loadSpellPlan(style.spell.id).then(async plan => {
           if (playback !== state) return;
+          if (plan.createStage && globalThis.WebGL2RenderingContext) {
+            const controller = new AbortController();
+            state.stageController = controller;
+            try {
+              state.drawStage = await plan.createStage(scene, controller.signal);
+            } catch (error) {
+              controller.abort();
+              console.warn('無法載入 3D 演出，使用平面分鏡。', error);
+            }
+            if (playback !== state) return;
+          }
           if (plan.art) {
             const image = new Image();
             image.src = plan.art;

@@ -164,8 +164,12 @@ function drawSlash(c, t, w, { color, reduced, pose, foeY }) {
 }
 
 export const mountedPlan = {
+  async createStage(scene, signal) {
+    const { createStage } = await import('./mounted/stage.js');
+    if (!signal.aborted) return createStage(scene, signal);
+  },
   duration: 19500,
-  stillAt: freeze,
+  stillAt: 12850,
   mounted: true,
   attack: [dive, aftermath],
   impact,
