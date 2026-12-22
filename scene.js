@@ -202,6 +202,16 @@ function hero(c, x, y, gear, person, attack, step, weaponAngle, weaponOpacity = 
   if (weapon) rect(c, 0, -11, 1, 6, elements[weapon.element][0]);
   c.restore();
 }
+
+function rider(c, x, y, gear, attack, { step = 0, pitch = 0, angle, lean } = {}) {
+  c.save();
+  c.translate(Math.round(x), Math.round(y));
+  if (pitch) c.rotate(pitch);
+  drawLegendMount(c, step * 2);
+  hero(c, 0, -21 + Math.abs(step), gear, 0, attack, step, angle, 1, lean, true);
+  c.restore();
+}
+
 // Pixel silhouettes share a small palette and scale to any viewport.
 const sprites = {
   wolf: [
@@ -415,13 +425,8 @@ export function draw({ time, country, area, loadouts, party, stage, foe, strike,
     hero(ctx, lead - (i+1)*spacing, 174 + i%2, loadouts[id], id, i === 0 && reach > 0.6, i%2 ? step : -step);
   }
   const heroX = lead + reach * (mounted ? 10 : 13) - (mounted ? 3 : 0);
-  if (mounted) {
-    ctx.save();
-    ctx.translate(Math.round(heroX), 178);
-    drawLegendMount(ctx, step * 2);
-    ctx.restore();
-  }
-  hero(ctx, heroX, mounted ? 157 + Math.abs(step) : 178, loadouts[0], 0, reach > 0.2, step, undefined, 1, 0, mounted);
+  if (mounted) rider(ctx, heroX, 178, loadouts[0], reach > 0.2, { step });
+  else hero(ctx, heroX, 178, loadouts[0], 0, reach > 0.2, step);
   if (stage === 'battle' && foe) {
     const foeX = lead + (mounted ? 54 : 46);
     monster(ctx, foeX, 178, foe, foe.base === 5 ? 5 : 3, time, reach > 0.5);
@@ -449,7 +454,7 @@ export function portrait(canvas, gear, person, closeUp = false) {
 // Cinematic renderer: `back` paints world-space effects behind the actors and
 // `front` paints them over the actors, so spell effects follow every camera move.
 // Optional poses let a cinematic move the actors: heroPose {dx, dy, angle}, foePose {dx, dy, tilt}.
-export function spellScene(canvas, { country, area, gear, foe, time, camera, attack, hit, back, front, heroPose, foePose }) {
+export function spellScene(canvas, { country, area, gear, foe, time, camera, attack, hit, back, front, heroPose, foePose, mounted }) {
   const c = canvas.getContext('2d');
   c.save();
   c.setTransform(canvas.width / W, 0, 0, canvas.height / 240, 0, 0);
@@ -469,8 +474,9 @@ export function spellScene(canvas, { country, area, gear, foe, time, camera, att
   c.drawImage(land, 0, 0);
   weather(c, area.element, time);
   back?.(c);
-  hero(c, 150 + (heroPose?.dx ?? 0), 178 + (heroPose?.dy ?? 0), gear, 0, attack, 0,
-    heroPose?.angle, heroPose?.weaponOpacity, heroPose?.lean);
+  const heroX = 150 + (heroPose?.dx ?? 0), heroY = 178 + (heroPose?.dy ?? 0);
+  if (mounted) rider(c, heroX, heroY, gear, attack, heroPose);
+  else hero(c, heroX, heroY, gear, 0, attack, 0, heroPose?.angle, heroPose?.weaponOpacity, heroPose?.lean);
   if (foe) {
     c.save();
     c.translate(330 + (foePose?.dx ?? 0), 178 + (foePose?.dy ?? 0));

@@ -83,7 +83,6 @@ function drawOverlay(c, t, ctx, plan, whip, vignette) {
 
 export function spellCinematic(dialog) {
   const canvas = dialog.querySelector('canvas'), c = canvas.getContext('2d');
-  const video = dialog.querySelector('#spellVideo'), still = dialog.querySelector('#spellStill');
   const label = dialog.querySelector('#spellShot');
   const progress = dialog.querySelector('#spellProgress');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -94,16 +93,6 @@ export function spellCinematic(dialog) {
     const state = playback;
     playback = null;
     cancelAnimationFrame(frame);
-    if (state.mediaActive) {
-      video.onerror = null;
-      if (video.hasAttribute('src')) {
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      }
-      video.hidden = still.hidden = true;
-      canvas.hidden = false;
-    }
     if (dialog.open) dialog.close();
     if (error) state.reject(error);
     else state.resolve(completed);
@@ -111,52 +100,6 @@ export function spellCinematic(dialog) {
   dialog.querySelector('#skipSpell').onclick = () => finish(true);
   dialog.addEventListener('cancel', event => { event.preventDefault(); finish(true); });
   dialog.addEventListener('close', () => { if (!dialog.open) finish(false); });
-  function resumeVideo(state) {
-    const attempt = {};
-    state.videoAttempt = attempt;
-    video.play().catch(error => {
-      if (playback === state && state.videoAttempt === attempt) finish(false, error);
-    });
-  }
-  video?.ownerDocument.addEventListener('visibilitychange', () => {
-    const state = playback;
-    if (!state?.mediaActive || video.hidden) return;
-    if (document.hidden) {
-      state.videoAttempt = null;
-      video.pause();
-    } else if (!video.ended) resumeVideo(state);
-  });
-  function paintMedia(state, chargeTime, delta) {
-    const plan = state.plan;
-    if (!state.mediaActive) {
-      state.mediaActive = true;
-      canvas.hidden = true;
-      if (reduced.matches) {
-        still.src = plan.poster;
-        still.hidden = false;
-        state.stillTime = 0;
-      } else {
-        video.poster = plan.poster;
-        video.onerror = () => finish(false, Error('影片無法載入。'));
-        video.src = plan.video;
-        video.hidden = false;
-        resumeVideo(state);
-      }
-    }
-    if (state.stillTime !== undefined) {
-      state.stillTime += delta;
-      label.textContent = state.style.spell.name;
-      progress.style.transform = 'scaleX(' + Math.min(1, state.stillTime / 1200) + ')';
-      if (state.stillTime >= 1200) return finish(true);
-    } else {
-      const time = video.currentTime * 1000;
-      const caption = plan.chapters.findLast(([start]) => time >= start)?.[1] ?? state.style.spell.name;
-      if (label.textContent !== caption) label.textContent = caption;
-      progress.style.transform = 'scaleX(' + Math.min(1, (chargeTime + time) / (chargeTime + plan.duration)) + ')';
-      if (video.ended) return finish(true);
-    }
-    frame = requestAnimationFrame(paint);
-  }
   function paint(now) {
     if (!playback) return;
     const state = playback;
@@ -167,28 +110,29 @@ export function spellCinematic(dialog) {
       frame = requestAnimationFrame(paint);
       return;
     }
-    const elapsed = Math.max(0, Math.min(100, delta));
-    state.elapsed += elapsed;
+    state.elapsed += Math.max(0, Math.min(100, delta));
     const { armor, foe } = state.scene;
     const spell = state.style.spell;
     const chargeTime = armor ? armorChargePlan.duration : 0;
     const charging = state.elapsed < chargeTime;
-    if (state.plan.video && !charging) return paintMedia(state, chargeTime, elapsed);
     const plan = charging ? armorChargePlan : state.plan;
-    const end = plan.duration ?? duration;
-    const total = chargeTime + (state.plan.duration ?? duration);
-    const t = Math.min(charging ? state.elapsed : state.elapsed - chargeTime, end);
+    const still = state.still ??= reduced.matches && state.plan.stillAt !== undefined;
+    const total = chargeTime + (still ? 1200 : state.plan.duration ?? duration);
+    const holding = still && !charging;
+    const t = holding ? plan.stillAt : Math.min(charging ? state.elapsed : state.elapsed - chargeTime, plan.duration ?? duration);
     const w = plan.warp ? plan.warp(t) : warp(t, plan.impact);
-    const pose = plan.pose?.(t, w, reduced.matches);
-    const { shot, cam, whip } = cameraAt(plan, t, reduced.matches);
+    const quiet = holding || reduced.matches;
+    const pose = plan.pose?.(t, w, quiet);
+    const { shot, cam, whip } = cameraAt(plan, t, quiet && !holding);
     const ctx = {
-      color: charging ? armor.color : state.style.color, reduced: reduced.matches, spell, art: state.art, armor,
+      color: charging ? armor.color : state.style.color, reduced: quiet, spell, art: state.art, armor,
       foeY: FOE[1] - (foe?.base === 5 ? 5 : 3) * 5, pose
     };
     spellScene(canvas, { ...state.scene, time: w / 1000,
       camera: { x: cam[0], y: cam[1], zoom: cam[2], roll: cam[3] },
       attack: t >= plan.attack[0] && t < plan.attack[1],
       hit: t >= plan.impact && t < plan.impact + 1300 && Math.floor(t / 70) % 2 === 0,
+      mounted: plan.mounted,
       heroPose: pose?.hero, foePose: pose?.foe,
       back: g => plan.back(g, t, w, ctx), front: g => plan.front(g, t, w, ctx) });
     c.save();
@@ -198,10 +142,10 @@ export function spellCinematic(dialog) {
     c.restore();
     // Bars widen to cinemascope on close-ups and the impact.
     const wide = plan.close.some(([a, b]) => t >= a && t < b);
-    bars += ((wide && !reduced.matches ? 48 : 22) - bars) * .12;
+    bars += ((wide && !quiet ? 48 : 22) - bars) * .12;
     const bar = Math.round(bars * canvas.height / 480);
     c.fillStyle = '#050a12'; c.fillRect(0, 0, canvas.width, bar); c.fillRect(0, canvas.height - bar, canvas.width, bar);
-    const caption = charging ? armor.name + '・' + shot[1] : shot[1];
+    const caption = charging ? armor.name + '・' + shot[1] : holding ? spell.name : shot[1];
     if (label.textContent !== caption) label.textContent = caption;
     progress.style.transform = 'scaleX(' + Math.min(1, state.elapsed / total) + ')';
     if (state.elapsed >= total) finish(true);

@@ -8,7 +8,7 @@ import {battleDrums} from './drums.js';
 import {songbook} from './songbook.js';
 import {spellCinematic} from './spell-cinematic.js';
 import {hasCinematic} from './spell-plans.js';
-import {battleStyle, equippedLegend, legendArmors, legendEquipment, legendMount, mountedSetSpell} from './legends.js';
+import {battleStyle, equippedLegend, legends, legendArmors, legendEquipment, legendMount, mountedSetSpell} from './legends.js';
 import {claimGameSession, gameSave, SaveConflict} from './game-save.js';
 const $=id=>document.getElementById(id);
 const defaultList='https://music.apple.com/tw/playlist/華語流行樂-重溫熱播/pl.6d8228f57b864a4296dc02d9761a0d9b';
@@ -139,7 +139,8 @@ async function previewSpell(legend) {
   const gear = [...data.loadouts[0]];
   const armor = legend === legendMount ? legendArmors[country] : legend.slot === 0 ? legend : equippedLegend(data, 0);
   if (armor) gear[0] = armor.id;
-  if (legend.spell && data.legends[legend.index]) gear[2] = legend.id;
+  const weapon = legend === legendMount ? legends[country] : legend;
+  if (weapon.spell && data.legends[weapon.index]) gear[2] = weapon.id;
   const spell = legend.spell ?? (legend === legendMount ? mountedSetSpell : equippedLegend(data)?.spell);
   const style = spell ? { spell, tint: null, color: spell.color } : battleStyle(data);
   $('previewStatus').textContent = '';

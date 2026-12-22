@@ -1296,16 +1296,15 @@ body.songbook-battle { --score-panel-width: min(680px, 54vw); }
 .spell-heading small { color: #c1c9d9; }
 .spell-heading h2 { margin: 2px 0 0; color: var(--spell-color); font: 26px var(--serif); }
 .spell-heading > span { flex: none; color: #d8c9a6; font-size: 12px; }
-#spellCanvas, #spellVideo, #spellStill {
+#spellCanvas {
   display: block;
   width: 100%;
   height: auto;
   max-height: calc(100dvh - 174px);
   object-fit: contain;
   background: #050a12;
+  image-rendering: pixelated;
 }
-#spellCanvas { image-rendering: pixelated; }
-#spellDialog [hidden] { display: none; }
 .spell-footer { font-size: 13px; color: #d6d9e5; }
 .spell-footer button { flex: none; min-height: 44px; font-size: 13px; }
 .spell-progress { height: 3px; background: #283044; }
@@ -1323,7 +1322,7 @@ body.songbook-battle { --score-panel-width: min(680px, 54vw); }
     max-height: none;
     overflow: hidden;
   }
-  #spellCanvas, #spellVideo, #spellStill {
+  #spellCanvas {
     height: 100%;
     max-height: none;
   }

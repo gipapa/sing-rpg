@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { loadSpellPlan } from '../spell-plans.js';
 import { duration } from '../spell-fx.js';
 import { armorChargePlan } from '../spell-armor.js';
-import { legends, legendArmors } from '../legends.js';
+import { legends, legendArmors, legendMount, mountedSetSpell } from '../legends.js';
 import { drumSpells } from '../drum-spells.js';
-import { monsters, realms } from '../catalog.js';
+import { equipment, monsters, realms } from '../catalog.js';
 
 // Exercise the real scene and dialog player, including their exit/clock contract.
 async function verifyPlayer(legend, plan, armor) {
   const keys = ['document', 'requestAnimationFrame', 'cancelAnimationFrame', 'matchMedia', 'Image'];
   const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   let imagesDrawn = 0;
-  function context() {
+  const paintedColors = new Set();
+  function context(trackColors) {
     let depth = 0;
     return new Proxy({}, {
       get(target, key) {
@@ -26,6 +27,7 @@ async function verifyPlayer(legend, plan, armor) {
         };
         return (...args) => {
           if (key === 'drawImage') imagesDrawn++;
+          if (trackColors && key === 'fillRect') paintedColors.add(target.fillStyle);
           for (const arg of args) if (typeof arg === 'number') assert.ok(Number.isFinite(arg), key);
           if (key === 'arc' || key === 'ellipse') assert.ok(args[2] >= 0);
         };
@@ -33,8 +35,8 @@ async function verifyPlayer(legend, plan, armor) {
       set(target, key, value) { target[key] = value; return true; }
     });
   }
-  const canvas = (width = 480, height = 208) => {
-    const c = context(); return { width, height, getContext: () => c };
+  const canvas = (width = 480, height = 208, trackColors = false) => {
+    const c = context(trackColors); return { width, height, getContext: () => c };
   };
   let rafId = 0, queue = new Map(), reduced = false, frameRequested;
   globalThis.document = { hidden: false, querySelector: () => canvas(), createElement: () => canvas() };
@@ -50,10 +52,11 @@ async function verifyPlayer(legend, plan, armor) {
     const { spellCinematic } = await import('../spell-cinematic.js');
     const style = { spell: legend.spell, color: legend.color };
     const { country } = legend;
-    const scene = { country, area: { land: 3, element: realms[country].sub[0] }, gear: [armor?.id ?? -1, -1, legend.id], armor,
+    const head = equipment.find(item => item.slot === 1 && item.country === country);
+    const scene = { country, area: { land: 3, element: realms[country].sub[0] }, gear: [armor?.id ?? -1, head.id, legend.id], armor,
       foe: monsters.find(m => m.country === country && m.base === 3) };
     const captions = [], handlers = {};
-    const nodes = { canvas: canvas(960, 480), '#spellProgress': { style: {} }, '#skipSpell': {}, '#spellTitle': {}, '#spellCaster': {},
+    const nodes = { canvas: canvas(960, 480, plan.mounted), '#spellProgress': { style: {} }, '#skipSpell': {}, '#spellTitle': {}, '#spellCaster': {},
       '#spellShot': {
         get textContent() { return captions.at(-1); },
         set textContent(value) { captions.push(value); }
@@ -69,6 +72,7 @@ async function verifyPlayer(legend, plan, armor) {
     }
     for (const fewer of [false, true]) for (const foe of [scene.foe, null]) {
       reduced = fewer; captions.length = 0;
+      paintedColors.clear();
       let settled = 0;
       const firstFrame = new Promise(resolve => { frameRequested = resolve; });
       const result = player.play(style, { ...scene, foe }, '示範主角').then(value => { settled++; return value; });
@@ -85,14 +89,20 @@ async function verifyPlayer(legend, plan, armor) {
       assert.equal(nodes['#spellProgress'].style.transform, progress, 'hidden tab pauses');
       assert.equal(imagesDrawn, paintedImages, 'hidden tab does not paint the scene');
       document.hidden = false;
-      const totalDuration = (plan.duration ?? duration) + (armor ? armorChargePlan.duration : 0);
+      const still = reduced && plan.stillAt !== undefined;
+      const totalDuration = (still ? 1200 : plan.duration ?? duration) + (armor ? armorChargePlan.duration : 0);
       for (let i = 0; queue.size && i < totalDuration / 20 + 2; i++) tick();
       assert.equal(queue.size, 0, 'cinematic ends by its scheduled duration');
       assert.equal(await result, true);
       assert.equal(dialog.open, false);
-      const expected = plan.shots.map(shot => shot[1]);
+      const expected = still ? [legend.spell.name] : plan.shots.map(shot => shot[1]);
       if (armor) expected.unshift(armor.name + '・裝甲集氣', armor.name + '・裝甲爆發');
       assert.deepEqual(captions, expected, 'each shot publishes its caption once');
+      if (plan.mounted) {
+        assert.ok(paintedColors.has(legendMount.metal), 'the warhorse is drawn');
+        assert.ok(paintedColors.has(head.color), 'the hero wears the supplied headgear');
+        assert.equal(paintedColors.has('#fff1bc'), Boolean(foe), 'the supplied foe markings are drawn');
+      }
       assert.equal(queue.size, 0);
       nodes['#skipSpell'].onclick(); handlers.close(); player.cancel();
       assert.equal(settled, 1, 'completed playback resolves once');
@@ -151,3 +161,9 @@ for (const armor of legendArmors) {
   test(armor.name + ' player: armor charge and burst precede ' + spell.name,
     () => verifyPlayer({ ...weapon, spell, id: spell === weapon.spell ? weapon.id : -1 }, plan, armor));
 }
+
+test('mounted set player renders the duel and completes the reduced-motion still', async () => {
+  const { country } = legendMount;
+  const plan = await loadSpellPlan(mountedSetSpell.id);
+  await verifyPlayer({ ...legends[country], spell: mountedSetSpell, color: mountedSetSpell.color }, plan, legendArmors[country]);
+});

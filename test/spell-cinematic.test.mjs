@@ -10,9 +10,9 @@ import { tidePlan } from '../spell-tide.js';
 import { loadSpellPlan } from '../spell-plans.js';
 import { drumSpells } from '../drum-spells.js';
 
-import { legends } from '../legends.js';
+import { legends, mountedSetSpell } from '../legends.js';
 
-const spells = [...drumSpells, ...legends.map(legend => legend.spell)];
+const spells = [...drumSpells, ...legends.map(legend => legend.spell), mountedSetSpell];
 const plans = Object.fromEntries(await Promise.all(spells.map(async spell => [spell.id, await loadSpellPlan(spell.id)])));
 
 // Minimal 2D context that rejects the inputs real canvases throw on.
@@ -67,13 +67,13 @@ for (const [id, plan] of Object.entries(plans)) {
       const { cam, shot } = cameraAt(plan, t, reduced);
       assert.ok(cam.every(Number.isFinite), id + ' camera at ' + t);
       assert.ok(shot[1]);
-      const ctx = { color: '#a1dcf2', reduced, spell: { id }, foeY: 163, art: { width: 240, height: 200 } };
       const w = plan.warp ? plan.warp(t) : warp(t, plan.impact);
-      const strict = id === 'stars' || id.startsWith('legend-');
+      const pose = plan.pose?.(t, w, reduced);
+      const ctx = { color: '#a1dcf2', reduced, spell: { id }, foeY: 163, art: { width: 240, height: 200 }, pose };
+      const strict = id === 'stars' || id.startsWith('legend-') || id === mountedSetSpell.id;
       plan.back(mockContext(strict), t, w, ctx);
       plan.front(mockContext(strict), t, w, ctx);
       assert.ok(Number.isFinite(plan.shake(t)));
-      const pose = plan.pose?.(t, w, reduced);
       if (pose) for (const value of [...Object.values(pose.hero), ...Object.values(pose.foe)]) assert.ok(Number.isFinite(value));
     }
   });
